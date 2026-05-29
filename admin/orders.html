@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BookHive - Admin Orders</title>
+  <link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@2.38.0/tabler-icons.min.css">
+  <link rel="stylesheet" href="../style.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script defer src="admin.js"></script>
+  <script defer src="../app.js"></script>
+</head>
+<body style="display: none;">
+  <script>
+    document.addEventListener('DOMContentLoaded', async function() {
+      const allowed = await adminGuard()
+      if (!allowed) throw new Error('Unauthorised')
+      document.body.style.display = 'block'
+      initPage()
+      loadOrders()
+    })
+    
+    async function loadOrders() {
+      const status = document.getElementById('status-filter')?.value || ''
+      const dateFrom = document.getElementById('date-from')?.value || ''
+      const dateTo = document.getElementById('date-to')?.value || ''
+      
+      let query = supabaseClient
+        .from('orders')
+        .select('*, users(full_name)')
+        .order('created_at', { ascending: false })
+      
+      if (status) {
+        query = query.eq('status', status)
+      }
+      
+      if (dateFrom) {
+        query = query.gte('created_at', dateFrom)
+      }
+      
+      if (dateTo) {
+        query = query.lte('created_at', dateTo + 'T23:59:59')
+      }
+      
+      const { data: orders } = await query
+      
+      const tbody = document.getElementById('orders-body')
+      tbody.innerHTML = ''
+      
+      orders?.forEach(order => {
+        const tr = document.createElement('tr')
+        tr.innerHTML = `
+          <td>#${order.id.slice(0, 8)}</td>
+          <td>${order.users?.full_name || '-'}</td>
+          <td>${order.id}</td>
+          <td>${formatPrice(order.total_amount)}</td>
+          <td>${formatPrice(order.platform_fee)}</td>
+          <td><span class="badge ${order.status === 'completed' ? 'badge-success' : 'badge-warning'}">${order.status}</span></td>
+          <td>${formatDate(order.created_at)}</td>
+          <td>
+            <button class="btn btn-outline btn-icon" onclick="viewOrder('${order.id}')"><i class="ti ti-eye"></i></button>
+            ${order.status === 'completed' ? 
+              `<button class="btn btn-outline btn-icon" onclick="refundOrder('${order.id}')"><i class="ti ti-refresh"></i></button>` : ''}
+          </td>
+        `
+        tbody.appendChild(tr)
+      })
+    }
+    
+    async function viewOrder(orderId) {
+      const { data: order } = await supabaseClient
+        .from('orders')
+        .select('*, order_items(*, books(title, format), users(full_name, whatsapp))')
+        .eq('id', orderId)
+        .single()
+      
+      const itemsDiv = document.getElementById('order-items-list')
+      itemsDiv.innerHTML = ''
+      
+      order.order_items?.forEach(item => {
+        const div = document.createElement('div')
+        div.className = 'card mb-2'
+        div.innerHTML = `
+          <strong>${item.books?.title}</strong>
+          <div>${item.format} - ${formatPrice(item.price)} - Commission: ${formatPrice(item.commission_amount)}</div>
+        `
+        itemsDiv.appendChild(div)
+      })
+      
+      showModal('view-order-modal')
+    }
+    
+    async function refundOrder(orderId) {
+      if (!confirm('Refund this order?')) return
+      await supabaseClient.from('orders').update({ status: 'refunded' }).eq('id', orderId)
+      showToast('Order refunded', 'info')
+      loadOrders()
+    }
+    
+    function exportCSV() {
+      showToast('Exporting orders...', 'info')
+    }
+  </script>
+
+  <main class="main-content">
+    <div class="flex-between" style="margin-bottom: 1rem;">
+      <h2 style="font-family: var(--font-heading);">Orders</h2>
+      <button class="btn btn-outline" onclick="exportCSV()">
+        <i class="ti ti-download"></i> Export CSV
+      </button>
+    </div>
+    
+    <div style="display: flex; gap: 1rem; margin-bottom: 1rem;">
+      <select id="status-filter" class="form-select" onchange="loadOrders()">
+        <option value="">All Status</option>
+        <option value="pending">Pending</option>
+        <option value="completed">Completed</option>
+        <option value="refunded">Refunded</option>
+      </select>
+      <input type="date" id="date-from" class="form-input" onchange="loadOrders()">
+      <input type="date" id="date-to" class="form-input" onchange="loadOrders()">
+    </div>
+    
+    <table class="table card">
+      <thead>
+        <tr>
+          <th>Order ID</th>
+          <th>Buyer</th>
+          <th>Books</th>
+          <th>Total</th>
+          <th>Fee</th>
+          <th>Status</th>
+          <th>Date</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody id="orders-body">
+        <tr><td colspan="8" class="text-center">Loading...</td></tr>
+      </tbody>
+    </table>
+  </main>
+  
+  <!-- View Order Modal -->
+  <div class="modal-overlay" id="view-order-modal">
+    <div class="modal" style="max-width: 600px;">
+      <div class="modal-header">
+        <h3 class="modal-title">Order Details</h3>
+        <button class="modal-close" onclick="hideModal('view-order-modal')">&times;</button>
+      </div>
+      <div id="order-items-list"></div>
+    </div>
+  </div>
+</body>
+</html>

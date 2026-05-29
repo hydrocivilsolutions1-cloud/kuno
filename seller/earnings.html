@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BookHive - Seller Earnings</title>
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@2.38.0/tabler-icons.min.css">
+  <link rel="stylesheet" href="../style.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script defer src="../app.js"></script>
+</head>
+<body>
+  <script>
+    document.addEventListener('DOMContentLoaded', async function() {
+      const allowed = await requireSeller()
+      if (!allowed) throw new Error('Unauthorised')
+      initPage()
+      loadEarnings()
+    })
+    
+    async function loadEarnings() {
+      const user = await getUser()
+      
+      const { data: profile } = await supabaseClient
+        .from('seller_profiles')
+        .select('total_earned')
+        .eq('user_id', user.id)
+        .single()
+      
+      const totalEarned = profile?.total_earned || 0
+      document.getElementById('stat-earned').textContent = formatPrice(totalEarned)
+      
+      const { data: pendingWithdrawals } = await supabaseClient
+        .from('withdrawals')
+        .select('amount')
+        .eq('seller_id', user.id)
+        .eq('status', 'paid')
+      
+      const alreadyWithdrawn = pendingWithdrawals?.reduce((sum, w) => sum + Number(w.amount), 0) || 0
+      document.getElementById('stat-withdrawn').textContent = formatPrice(alreadyWithdrawn)
+      
+      const available = totalEarned - alreadyWithdrawn
+      document.getElementById('stat-available').textContent = formatPrice(available)
+      
+      // Load transactions
+      const { data: transactions } = await supabaseClient
+        .from('transactions')
+        .select('*')
+        .eq('user_id', user.id)
+        .order('created_at', { ascending: false })
+      
+      const tbody = document.getElementById('transactions-body')
+      tbody.innerHTML = ''
+      
+      if (transactions && transactions.length > 0) {
+        transactions.forEach(t => {
+          const tr = document.createElement('tr')
+          tr.innerHTML = `
+            <td>${t.reference}</td>
+            <td><span class="badge ${t.type === 'purchase' ? 'badge-success' : 'badge-secondary'}">${t.type}</span></td>
+            <td>${formatPrice(t.amount)}</td>
+            <td>${formatPrice(t.commission)}</td>
+            <td><span class="badge ${t.status === 'completed' ? 'badge-success' : 'badge-warning'}">${t.status}</span></td>
+            <td>${formatDate(t.created_at)}</td>
+          `
+          tbody.appendChild(tr)
+        })
+      }
+    }
+    
+    function requestPayout() {
+      const amount = document.getElementById('payout-amount').value
+      if (!amount || amount < 1000) {
+        showToast('Minimum payout is MWK 1,000', 'error')
+        return
+      }
+      
+      const modal = document.getElementById('payout-modal')
+      modal.classList.add('active')
+    }
+    
+    async function submitPayout() {
+      const user = await getUser()
+      const amount = document.getElementById('payout-amount').value
+      
+      const { data: profile } = await supabaseClient
+        .from('users')
+        .select('full_name')
+        .eq('id', user.id)
+        .single()
+      
+      const { error } = await supabaseClient
+        .from('withdrawals')
+        .insert({
+          seller_id: user.id,
+          amount: amount
+        })
+      
+      if (error) {
+        showToast('Failed to request payout', 'error')
+        return
+      }
+      
+      // WhatsApp to admin
+      const whatsappUrl = 'https://wa.me/258887942211?text=PAYOUT REQUEST: Seller ' + (profile?.full_name || '') + ' requests MWK ' + formatPrice(amount) + ' withdrawal'
+      window.open(whatsappUrl, '_blank')
+      
+      document.getElementById('payout-modal').classList.remove('active')
+      showToast('Payout requested!', 'success')
+      document.getElementById('payout-form').reset()
+    }
+  </script>
+
+  <main class="main-content">
+    <h2 class="hero-title" style="color: var(--color-light-sky);">Earnings</h2>
+    
+    <div class="grid grid-cols-3" style="margin-top: 1rem;">
+      <div class="card">
+        <i class="ti ti-currency-dollar" style="font-size: 2rem; color: var(--color-light-sky);"></i>
+        <div style="font-size: 1.5rem; font-weight: 700;" id="stat-earned">-</div>
+        <div class="stat-label">Total Earned</div>
+      </div>
+      <div class="card">
+        <i class="ti ti-wallet" style="font-size: 2rem; color: var(--color-light-sky);"></i>
+        <div style="font-size: 1.5rem; font-weight: 700;" id="stat-available" class="text-light-sky">-</div>
+        <div class="stat-label">Available Balance</div>
+      </div>
+      <div class="card">
+        <i class="ti ti-check" style="font-size: 2rem; color: var(--color-light-sky);"></i>
+        <div style="font-size: 1.5rem; font-weight: 700;" id="stat-withdrawn">-</div>
+        <div class="stat-label">Already Withdrawn</div>
+      </div>
+    </div>
+    
+    <div class="card mt-3" style="text-align: center;">
+      <button class="btn btn-primary" onclick="requestPayout()">Request Payout</button>
+    </div>
+    
+    <h3 style="font-family: var(--font-heading); margin: 2rem 0 1rem;">Transaction History</h3>
+    <table class="table card">
+      <thead>
+        <tr>
+          <th>Reference</th>
+          <th>Type</th>
+          <th>Amount</th>
+          <th>Commission</th>
+          <th>Status</th>
+          <th>Date</th>
+        </tr>
+      </thead>
+      <tbody id="transactions-body">
+        <tr><td colspan="6" class="text-center">Loading...</td></tr>
+      </tbody>
+    </table>
+  </main>
+  
+  <!-- Payout Modal -->
+  <div class="modal-overlay" id="payout-modal">
+    <div class="modal" style="max-width: 400px;">
+      <div class="modal-header">
+        <h3 class="modal-title">Request Payout</h3>
+        <button class="modal-close" onclick="document.getElementById('payout-modal').classList.remove('active')">&times;</button>
+      </div>
+      <form id="payout-form">
+        <div class="form-group">
+          <label class="form-label">Amount (MWK)</label>
+          <input type="number" id="payout-amount" class="form-input" min="1000" required>
+        </div>
+        <button type="button" class="btn btn-primary" onclick="submitPayout()">Submit Request</button>
+      </form>
+    </div>
+  </div>
+</body>
+</html>

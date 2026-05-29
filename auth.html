@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BookHive - Login / Register</title>
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@2.38.0/tabler-icons.min.css">
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script defer src="app.js"></script>
+  <style>
+    .tabs {
+      display: flex;
+      gap: 0.5rem;
+      margin-bottom: 1.5rem;
+    }
+    .tab {
+      padding: 0.75rem 1.25rem;
+      background: none;
+      border: none;
+      font-family: var(--font-heading);
+      font-weight: 500;
+      color: var(--color-navy);
+      cursor: pointer;
+      border-bottom: 2px solid transparent;
+      transition: all 0.2s ease;
+    }
+    .tab.active {
+      color: var(--color-navy);
+      border-bottom-color: var(--color-navy);
+    }
+    .auth-form {
+      display: none;
+    }
+    .auth-form.active {
+      display: block;
+    }
+    .form-input, .form-select, .form-textarea {
+      background-color: rgba(255, 255, 255, 0.9);
+      border: 1px solid #e2e8f0;
+      color: var(--color-navy);
+    }
+    .form-label {
+      color: var(--color-navy);
+    }
+  </style>
+</head>
+<body style="background-color: var(--color-white); min-height: 100vh; padding: 2rem 1rem;">
+  <script>
+    document.addEventListener('DOMContentLoaded', function() {
+      setupPasswordToggles()
+      
+      supabaseClient.auth.getUser().then(({ data: { user } }) => {
+        if (user) {
+          window.location.href = 'dashboard.html'
+        }
+      })
+    })
+    
+    function setupPasswordToggles() {
+      document.querySelectorAll('.password-toggle').forEach(btn => {
+        btn.addEventListener('click', function() {
+          const input = this.previousElementSibling
+          const type = input.type === 'password' ? 'text' : 'password'
+          input.type = type
+          this.innerHTML = type === 'password' ? '<i class="ti ti-eye"></i>' : '<i class="ti ti-eye-off"></i>'
+        })
+      })
+    }
+    
+    // Tab switching
+    function showTab(tab) {
+      document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'))
+      document.querySelectorAll('.auth-form').forEach(f => f.classList.remove('active'))
+      
+      document.querySelector('.tab[data-tab="' + tab + '"]').classList.add('active')
+      document.getElementById(tab + '-form').classList.add('active')
+    }
+    
+    // Register form validation and submission
+    async function registerUser(event) {
+      event.preventDefault()
+      
+      const fullName = document.getElementById('register-name').value.trim()
+      const email = document.getElementById('register-email').value.trim()
+      const password = document.getElementById('register-password').value
+      const confirmPassword = document.getElementById('register-confirm').value
+      const isSeller = document.getElementById('register-seller').checked
+      
+      // Clear errors
+      clearErrors('register')
+      
+      // Validation
+      let valid = true
+      if (!fullName) {
+        showError('register-name', 'Full name is required')
+        valid = false
+      }
+      if (!email || !email.includes('@')) {
+        showError('register-email', 'Valid email is required')
+        valid = false
+      }
+      if (password.length < 6) {
+        showError('register-password', 'Password must be at least 6 characters')
+        valid = false
+      }
+      if (password !== confirmPassword) {
+        showError('register-confirm', 'Passwords do not match')
+        valid = false
+      }
+      
+      if (!valid) return
+      
+      const submitBtn = event.target.querySelector('button[type="submit"]')
+      setLoading(submitBtn, true)
+      
+      // Sign up with Supabase
+      const { data, error } = await supabaseClient.auth.signUp({
+        email: email,
+        password: password,
+        options: {
+          data: {
+            full_name: fullName
+          }
+        }
+      })
+      
+      setLoading(submitBtn, false)
+      
+      if (error) {
+        showToast(error.message, 'error')
+        return
+      }
+      
+      // Update role if seller
+      if (data.user && isSeller) {
+        await supabaseClient
+          .from('users')
+          .update({ role: 'seller' })
+          .eq('id', data.user.id)
+        
+        // Create seller profile
+        await supabaseClient
+          .from('seller_profiles')
+          .insert({ user_id: data.user.id })
+      }
+      
+      showToast('Registration successful! Please check your email.', 'success')
+      showTab('login')
+    }
+    
+    // Login form validation and submission
+    async function loginUser(event) {
+      event.preventDefault()
+      
+      const email = document.getElementById('login-email').value.trim()
+      const password = document.getElementById('login-password').value
+      
+      clearErrors('login')
+      
+      let valid = true
+      if (!email || !email.includes('@')) {
+        showError('login-email', 'Valid email is required')
+        valid = false
+      }
+      if (!password) {
+        showError('login-password', 'Password is required')
+        valid = false
+      }
+      
+      if (!valid) return
+      
+      const submitBtn = event.target.querySelector('button[type="submit"]')
+      setLoading(submitBtn, true)
+      
+      const { data, error } = await supabaseClient.auth.signInWithPassword({
+        email: email,
+        password: password
+      })
+      
+      setLoading(submitBtn, false)
+      
+      if (error) {
+        showToast(error.message, 'error')
+        return
+      }
+      
+      // Get user role and redirect
+      const { data: profile } = await supabaseClient
+        .from('users')
+        .select('role')
+        .eq('id', data.user.id)
+        .single()
+      
+      if (profile?.role === 'admin') {
+        window.location.href = 'admin/index.html'
+      } else if (profile?.role === 'seller') {
+        window.location.href = 'seller/dashboard.html'
+      } else {
+        window.location.href = 'dashboard.html'
+      }
+    }
+    
+    // Forgot password
+    async function forgotPassword() {
+      const email = document.getElementById('login-email').value.trim()
+      if (!email) {
+        showToast('Enter your email first', 'error')
+        return
+      }
+      
+      const { error } = await supabaseClient.auth.resetPasswordForEmail(email)
+      if (error) {
+        showToast(error.message, 'error')
+      } else {
+        showToast('Password reset email sent!', 'success')
+      }
+    }
+    
+    function showError(fieldId, message) {
+      const errorEl = document.getElementById(fieldId + '-error')
+      if (errorEl) {
+        errorEl.textContent = message
+        errorEl.classList.add('show')
+      }
+    }
+    
+    function clearErrors(form) {
+      document.querySelectorAll('#' + form + '-form .form-error').forEach(el => {
+        el.classList.remove('show')
+      })
+    }
+    
+    function setLoading(btn, loading) {
+      if (loading) {
+        btn.disabled = true
+        btn.innerHTML = '<span class="spinner"></span> Loading...'
+      } else {
+        btn.disabled = false
+        btn.innerHTML = btn.dataset.defaultText || 'Submit'
+      }
+    }
+  </script>
+
+<div class="max-container" style="max-width: 400px;">
+    <div class="card" style="background: var(--glass-bg); backdrop-filter: blur(10px); border-color: var(--color-navy);">
+      <div style="text-align: center; margin-bottom: 2rem;">
+        <h1 style="font-family: var(--font-heading); color: var(--color-navy); font-size: 2rem;">BookHive</h1>
+      </div>
+      
+      <!-- Tabs -->
+      <div class="tabs">
+        <button class="tab active" data-tab="login" onclick="showTab('login')">Login</button>
+        <button class="tab" data-tab="register" onclick="showTab('register')">Register</button>
+      </div>
+      
+      <!-- Login Form -->
+      <form id="login-form" class="auth-form active" onsubmit="loginUser(event)">
+        <div class="form-group">
+          <label for="login-email" class="form-label">Email</label>
+          <input type="email" id="login-email" class="form-input" required>
+          <div id="login-email-error" class="form-error"></div>
+        </div>
+        
+        <div class="form-group password-wrapper">
+          <label for="login-password" class="form-label">Password</label>
+          <input type="password" id="login-password" class="form-input" required>
+          <button type="button" class="password-toggle"><i class="ti ti-eye"></i></button>
+          <div id="login-password-error" class="form-error"></div>
+        </div>
+        
+        <div style="text-align: right; margin-bottom: 1rem;">
+          <a href="#" onclick="forgotPassword(); return false;" style="font-size: 0.875rem; color: var(--color-light-sky);">Forgot password?</a>
+        </div>
+        
+        <button type="submit" class="btn btn-primary" style="width: 100%;" data-default-text="Login">Login</button>
+      </form>
+      
+      <!-- Register Form -->
+      <form id="register-form" class="auth-form" onsubmit="registerUser(event)">
+        <div class="form-group">
+          <label for="register-name" class="form-label">Full Name</label>
+          <input type="text" id="register-name" class="form-input" required>
+          <div id="register-name-error" class="form-error"></div>
+        </div>
+        
+        <div class="form-group">
+          <label for="register-email" class="form-label">Email</label>
+          <input type="email" id="register-email" class="form-input" required>
+          <div id="register-email-error" class="form-error"></div>
+        </div>
+        
+        <div class="form-group password-wrapper">
+          <label for="register-password" class="form-label">Password</label>
+          <input type="password" id="register-password" class="form-input" required>
+          <button type="button" class="password-toggle"><i class="ti ti-eye"></i></button>
+          <div id="register-password-error" class="form-error"></div>
+        </div>
+        
+        <div class="form-group password-wrapper">
+          <label for="register-confirm" class="form-label">Confirm Password</label>
+          <input type="password" id="register-confirm" class="form-input" required>
+          <button type="button" class="password-toggle"><i class="ti ti-eye"></i></button>
+          <div id="register-confirm-error" class="form-error"></div>
+        </div>
+        
+        <div class="form-group">
+          <label style="display: flex; align-items: center; gap: 0.5rem; cursor: pointer;">
+            <input type="checkbox" id="register-seller">
+            <span>I want to sell books on BookHive</span>
+          </label>
+        </div>
+        
+        <button type="submit" class="btn btn-primary" style="width: 100%;" data-default-text="Register">Register</button>
+      </form>
+    </div>
+  </div>
+</body>
+</html>

@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BookHive - Seller Orders</title>
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@2.38.0/tabler-icons.min.css">
+  <link rel="stylesheet" href="../style.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script defer src="../app.js"></script>
+</head>
+<body>
+  <script>
+    document.addEventListener('DOMContentLoaded', async function() {
+      const allowed = await requireSeller()
+      if (!allowed) throw new Error('Unauthorised')
+      initPage()
+      loadOrders()
+    })
+    
+    async function loadOrders() {
+      const user = await getUser()
+      const { data: orders } = await supabaseClient
+        .from('order_items')
+        .select('*, orders!inner(*, buyer_id, status), books!inner(title)')
+        .eq('seller_id', user.id)
+        .order('created_at', { foreignTable: 'orders', ascending: false })
+      
+      const tbody = document.getElementById('orders-body')
+      tbody.innerHTML = ''
+      
+      if (!orders || orders.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="7" class="text-center">No orders</td></tr>'
+        return
+      }
+      
+      for (const order of orders) {
+        const { data: buyer } = await supabaseClient
+          .from('users')
+          .select('full_name, whatsapp')
+          .eq('id', order.orders.buyer_id)
+          .single()
+        
+        const commission = order.price * 0.1
+        const net = order.price - commission
+        
+        const tr = document.createElement('tr')
+        tr.innerHTML = `
+          <td>${formatDate(order.orders.created_at)}</td>
+          <td>${buyer?.full_name || 'Unknown'}</td>
+          <td>${order.books?.title}</td>
+          <td>${order.format}</td>
+          <td>${formatPrice(order.price)}</td>
+          <td>${formatPrice(commission)}</td>
+          <td>${formatPrice(net)}</td>
+          <td><span class="badge ${order.orders.status === 'completed' ? 'badge-success' : 'badge-warning'}">${order.orders.status}</span></td>
+          <td>
+            ${order.format === 'physical' && order.orders.status !== 'shipped' ? 
+              `<button class="btn btn-primary btn-icon" onclick="markShipped('${order.id}')"><i class="ti ti-truck"></i></button>` : ''}
+            ${order.format === 'physical' && buyer?.whatsapp ? 
+              `<a href="https://wa.me/258${buyer.whatsapp.replace(/^265/, '')}" class="btn btn-outline btn-icon"><i class="ti ti-whatsapp"></i></a>` : ''}
+          </td>
+        `
+        tbody.appendChild(tr)
+      }
+    }
+    
+    async function markShipped(orderItemId) {
+      await supabaseClient
+        .from('orders')
+        .update({ status: 'shipped' })
+        .eq('id', orderItemId)
+      
+      showToast('Marked as shipped', 'success')
+      loadOrders()
+    }
+  </script>
+
+  <main class="main-content">
+    <h2 class="hero-title" style="color: var(--color-light-sky);">Orders</h2>
+    
+    <table class="table card">
+      <thead>
+        <tr>
+          <th>Date</th>
+          <th>Buyer</th>
+          <th>Book</th>
+          <th>Format</th>
+          <th>Amount</th>
+          <th>Commission</th>
+          <th>Net</th>
+          <th>Status</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody id="orders-body">
+        <tr>
+          <td colspan="7" class="text-center">Loading...</td>
+        </tr>
+      </tbody>
+    </table>
+  </main>
+</body>
+</html>

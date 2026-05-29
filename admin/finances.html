@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BookHive - Admin Finances</title>
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@2.38.0/tabler-icons.min.css">
+  <link rel="stylesheet" href="../style.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script defer src="admin.js"></script>
+  <script defer src="../app.js"></script>
+</head>
+<body style="display: none;">
+  <script>
+    document.addEventListener('DOMContentLoaded', async function() {
+      const allowed = await adminGuard()
+      if (!allowed) throw new Error('Unauthorised')
+      document.body.style.display = 'block'
+      initPage()
+      loadStats()
+      loadTransactions()
+      loadDonations()
+      loadPayouts()
+    })
+    
+    async function loadStats() {
+      const { data: orders } = await supabaseClient.from('orders').select('total_amount').eq('status', 'completed')
+      const { data: donations } = await supabaseClient.from('donations').select('amount')
+      const { data: withdrawals } = await supabaseClient.from('withdrawals').select('amount').eq('status', 'pending')
+      
+      const totalRevenue = orders?.reduce((sum, o) => sum + Number(o.total_amount), 0) || 0
+      const totalDonations = donations?.reduce((sum, d) => sum + Number(d.amount), 0) || 0
+      const totalCommission = totalRevenue * 0.1
+      const pendingPayouts = withdrawals?.reduce((sum, w) => sum + Number(w.amount), 0) || 0
+      
+      document.getElementById('stat-revenue').textContent = formatPrice(totalRevenue)
+      document.getElementById('stat-commission').textContent = formatPrice(totalCommission)
+      document.getElementById('stat-donations').textContent = formatPrice(totalDonations)
+      document.getElementById('stat-pending').textContent = formatPrice(pendingPayouts)
+    }
+    
+    async function loadTransactions() {
+      const { data: transactions } = await supabaseClient
+        .from('transactions')
+        .select('*, users(full_name)')
+        .order('created_at', { ascending: false })
+      
+      const tbody = document.getElementById('transactions-body')
+      tbody.innerHTML = ''
+      
+      transactions?.forEach(t => {
+        const tr = document.createElement('tr')
+        tr.innerHTML = `
+          <td>${t.reference}</td>
+          <td><span class="badge ${t.type === 'purchase' ? 'badge-success' : 'badge-secondary'}">${t.type}</span></td>
+          <td>${formatPrice(t.amount)}</td>
+          <td>${formatPrice(t.commission)}</td>
+          <td>${t.users?.full_name || '-'}</td>
+          <td><span class="badge ${t.status === 'completed' ? 'badge-success' : 'badge-warning'}">${t.status}</span></td>
+          <td>${formatDate(t.created_at)}</td>
+        `
+        tbody.appendChild(tr)
+      })
+    }
+    
+    async function loadDonations() {
+      const { data: donations } = await supabaseClient
+        .from('donations')
+        .select('*')
+        .order('created_at', { ascending: false })
+      
+      const tbody = document.getElementById('donations-body')
+      tbody.innerHTML = ''
+      
+      donations?.forEach(d => {
+        const tr = document.createElement('tr')
+        tr.innerHTML = `
+          <td>${d.anonymous ? 'Anonymous' : d.donor_name}</td>
+          <td>${formatPrice(d.amount)}</td>
+          <td>${d.message || '-'}</td>
+          <td>${formatDate(d.created_at)}</td>
+        `
+        tbody.appendChild(tr)
+      })
+    }
+    
+    async function loadPayouts() {
+      const { data: payouts } = await supabaseClient
+        .from('withdrawals')
+        .select('*, users(full_name)')
+        .order('requested_at', { ascending: false })
+      
+      const tbody = document.getElementById('payouts-body')
+      tbody.innerHTML = ''
+      
+      payouts?.forEach(w => {
+        const tr = document.createElement('tr')
+        tr.innerHTML = `
+          <td>${w.users?.full_name || '-'}</td>
+          <td>${formatPrice(w.amount)}</td>
+          <td><span class="badge ${w.status === 'paid' ? 'badge-success' : 'badge-warning'}">${w.status}</span></td>
+          <td>${formatDate(w.requested_at)}</td>
+          <td>
+            ${w.status === 'pending' ? 
+              `<button class="btn btn-primary btn-icon" onclick="approvePayout('${w.id}')"><i class="ti ti-check"></i></button>` : ''}
+          </td>
+        `
+        tbody.appendChild(tr)
+      })
+    }
+    
+    async function approvePayout(payoutId) {
+      await supabaseClient.from('withdrawals').update({ status: 'paid', processed_at: new Date() }).eq('id', payoutId)
+      showToast('Payout approved', 'success')
+      loadPayouts()
+    }
+  </script>
+
+  <main class="main-content">
+    <h2 style="font-family: var(--font-heading); color: var(--color-light-sky);">Finances</h2>
+    
+    <div class="grid grid-cols-4" style="margin: 1rem 0;">
+      <div class="card">
+        <i class="ti ti-currency-dollar" style="font-size: 2rem; color: var(--color-light-sky);"></i>
+        <div style="font-size: 1.5rem; font-weight: 700;" id="stat-revenue" class="text-light-sky">-</div>
+        <div class="stat-label">Total Revenue</div>
+      </div>
+      <div class="card">
+        <i class="ti ti-percentage" style="font-size: 2rem; color: var(--color-light-sky);"></i>
+        <div style="font-size: 1.5rem; font-weight: 700;" id="stat-commission" class="text-light-sky">-</div>
+        <div class="stat-label">Commission</div>
+      </div>
+      <div class="card">
+        <i class="ti ti-heart" style="font-size: 2rem; color: var(--color-light-sky);"></i>
+        <div style="font-size: 1.5rem; font-weight: 700;" id="stat-donations" class="text-light-sky">-</div>
+        <div class="stat-label">Donations</div>
+      </div>
+      <div class="card">
+        <i class="ti ti-clock" style="font-size: 2rem; color: var(--color-light-sky);"></i>
+        <div style="font-size: 1.5rem; font-weight: 700;" id="stat-pending" class="text-light-sky">-</div>
+        <div class="stat-label">Pending Payouts</div>
+      </div>
+    </div>
+    
+    <!-- Transactions Tab -->
+    <h3 style="font-family: var(--font-heading); margin: 2rem 0 1rem; color: var(--color-light-sky);">Transactions</h3>
+    <table class="table card">
+      <thead>
+        <tr>
+          <th>Reference</th>
+          <th>Type</th>
+          <th>Amount</th>
+          <th>Commission</th>
+          <th>User</th>
+          <th>Status</th>
+          <th>Date</th>
+        </tr>
+      </thead>
+      <tbody id="transactions-body">
+        <tr><td colspan="7" class="text-center">Loading...</td></tr>
+      </tbody>
+    </table>
+    
+    <!-- Donations Tab -->
+    <h3 style="font-family: var(--font-heading); margin: 2rem 0 1rem; color: var(--color-light-sky);">Donations</h3>
+    <table class="table card">
+      <thead>
+        <tr>
+          <th>Donor</th>
+          <th>Amount</th>
+          <th>Message</th>
+          <th>Date</th>
+        </tr>
+      </thead>
+      <tbody id="donations-body">
+        <tr><td colspan="4" class="text-center">Loading...</td></tr>
+      </tbody>
+    </table>
+    
+    <!-- Payouts -->
+    <h3 style="font-family: var(--font-heading); margin: 2rem 0 1rem; color: var(--color-light-sky);">Payout Requests</h3>
+    <table class="table card">
+      <thead>
+        <tr>
+          <th>Seller</th>
+          <th>Amount</th>
+          <th>Status</th>
+          <th>Date</th>
+          <th>Action</th>
+        </tr>
+      </thead>
+      <tbody id="payouts-body">
+        <tr><td colspan="5" class="text-center">Loading...</td></tr>
+      </tbody>
+    </table>
+  </main>
+</body>
+</html>

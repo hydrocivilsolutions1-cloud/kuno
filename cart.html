@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BookHive - Cart & Checkout</title>
+  <link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@2.38.0/tabler-icons.min.css">
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://in.paychangu.com/js/popup.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <script>
+    document.addEventListener('DOMContentLoaded', function() {
+      initPage()
+      loadCartItems()
+    })
+    
+    function loadCartItems() {
+      const cart = getCart()
+      const container = document.getElementById('cart-items')
+      const emptyState = document.getElementById('cart-empty')
+      const checkoutSection = document.getElementById('checkout-section')
+      
+      if (cart.length === 0) {
+        emptyState.style.display = 'block'
+        checkoutSection.style.display = 'none'
+        container.innerHTML = ''
+        return
+      }
+      
+      emptyState.style.display = 'none'
+      checkoutSection.style.display = 'block'
+      container.innerHTML = ''
+      
+      cart.forEach(item => {
+        const div = document.createElement('div')
+        div.className = 'card mb-2'
+        div.innerHTML = `
+          <div style="display: flex; gap: 1rem; align-items: center;">
+            <img src="${item.cover_url}" alt="${item.title}" style="width: 60px; height: 80px; object-fit: cover; border-radius: 4px;" onerror="handleImageError(this)">
+            <div style="flex: 1;">
+              <h4 style="font-family: var(--font-heading); margin-bottom: 0.25rem;">${item.title}</h4>
+              <p class="text-muted" style="margin-bottom: 0.25rem;">${item.author}</p>
+              <span class="badge badge-secondary">${item.format === 'digital' ? 'Digital' : item.format === 'physical' ? 'Physical' : 'Both'}</span>
+            </div>
+            <div style="text-align: right;">
+              <div class="book-price">${formatPrice(item.price)}</div>
+              <button class="btn btn-outline btn-icon" onclick="removeFromCartItem('${item.id}')">
+                <i class="ti ti-trash"></i>
+              </button>
+            </div>
+          </div>
+        `
+        container.appendChild(div)
+      })
+      
+      updateTotals()
+    }
+    
+    function removeFromCartItem(bookId) {
+      removeFromCart(bookId)
+      loadCartItems()
+    }
+    
+    function updateTotals() {
+      const subtotal = getCartTotal()
+      const donation = document.getElementById('donation-toggle').checked ? 500 : 0
+      const total = subtotal + donation
+      
+      document.getElementById('cart-subtotal').textContent = formatPrice(subtotal)
+      document.getElementById('cart-donation').textContent = formatPrice(donation)
+      document.getElementById('cart-total').textContent = formatPrice(total)
+    }
+    
+    async function checkout() {
+      const user = await getUser()
+      if (!user) {
+        window.location.href = 'auth.html?return=cart.html'
+        return
+      }
+      
+      const cart = getCart()
+      if (cart.length === 0) return
+      
+      const { data: settings } = await supabaseClient
+        .from('settings')
+        .select('commission_percent')
+        .eq('id', 1)
+        .single()
+      
+      const commissionPercent = settings?.commission_percent || 10
+      const subtotal = getCartTotal()
+      const donation = document.getElementById('donation-toggle').checked ? 500 : 0
+      const total = subtotal + donation
+      const platformFee = Math.round(total * (commissionPercent / 100))
+      
+      const { data: order, error } = await supabaseClient
+        .from('orders')
+        .insert({
+          buyer_id: user.id,
+          total_amount: total,
+          platform_fee: platformFee,
+          status: 'pending',
+          payment_reference: 'BH-' + Date.now()
+        })
+        .select()
+        .single()
+      
+      if (error) {
+        showToast('Failed to create order', 'error')
+        return
+      }
+      
+      const names = (user.user_metadata?.full_name || '').split(' ')
+      const firstName = names[0] || ''
+      const lastName = names.slice(1).join(' ') || ''
+      
+      initiatePayment({
+        total: total,
+        email: user.email,
+        firstName: firstName,
+        lastName: lastName,
+        id: order.id,
+        userId: user.id,
+        description: cart.map(i => i.title).join(', ')
+      })
+      
+      // Store order id for callback
+      localStorage.setItem('pending_order_id', order.id)
+    }
+    
+    function initiatePayment(order) {
+      PaychanguCheckout({
+        public_key: "pub-live-Bw2q0aHRVXfhpyLcbQkivbI0tmouqbiJ",
+        tx_ref: "BH-" + Date.now() + "-" + Math.floor(Math.random() * 1000000),
+        amount: order.total,
+        currency: "MWK",
+        callback_url: "https://bookhive-malawi.vercel.app/success.html",
+        return_url: "https://bookhive-malawi.vercel.app/success.html",
+        customer: {
+          email: order.email,
+          first_name: order.firstName,
+          last_name: order.lastName
+        },
+        customization: {
+          title: "BookHive — Book Purchase",
+          description: order.description
+        },
+        meta: {
+          order_id: order.id,
+          user_id: order.userId,
+          type: "purchase"
+        }
+      })
+    }
+  </script>
+
+  <main class="main-content">
+    <h1 class="hero-title">Your Cart</h1>
+    
+    <div class="max-container" style="display: grid; grid-template-columns: 1fr 350px; gap: 2rem;">
+      <!-- Cart Items -->
+      <div id="cart-items-container">
+        <div id="cart-items"></div>
+        
+        <div id="cart-empty" class="empty-state" style="display: none;">
+          <i class="ti ti-shopping-cart-off empty-icon"></i>
+          <h3>Your cart is empty</h3>
+          <p>Browse books and add them to your cart.</p>
+          <a href="shop.html" class="btn btn-primary mt-2">Shop Now</a>
+        </div>
+      </div>
+      
+      <!-- Order Summary -->
+      <div id="checkout-section" class="card" style="height: fit-content;">
+        <h3 style="font-family: var(--font-heading); margin-bottom: 1rem;">Order Summary</h3>
+        
+        <div style="display: flex; justify-content: space-between; margin-bottom: 0.5rem;">
+          <span>Subtotal</span>
+          <span id="cart-subtotal">MWK 0</span>
+        </div>
+        
+        <div style="display: flex; justify-content: space-between; margin-bottom: 0.5rem;">
+          <span>Donation (optional)</span>
+          <span id="cart-donation">MWK 0</span>
+        </div>
+        
+        <div style="margin: 1rem 0; padding-top: 1rem; border-top: 1px solid #e2e8f0;">
+          <label style="display: flex; align-items: center; gap: 0.5rem; cursor: pointer;">
+            <input type="checkbox" id="donation-toggle" onchange="updateTotals()">
+            <span>Add MWK 500 donation to support literacy</span>
+          </label>
+        </div>
+        
+        <div style="display: flex; justify-content: space-between; font-size: 1.25rem; margin-bottom: 1rem;">
+          <strong>Total</strong>
+          <strong id="cart-total" class="text-sky">MWK 0</strong>
+        </div>
+        
+        <p style="font-size: 0.875rem; color: #64748b; margin-bottom: 1rem;">
+          <i class="ti ti-info-circle"></i> A 10% platform commission applies to all purchases.
+        </p>
+        
+        <button class="btn btn-primary" onclick="checkout()" style="width: 100%;">Proceed to Checkout</button>
+      </div>
+    </div>
+  </main>
+</body>
+</html>

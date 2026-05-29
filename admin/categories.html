@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BookHive - Admin Categories</title>
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@2.38.0/tabler-icons.min.css">
+  <link rel="stylesheet" href="../style.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script defer src="admin.js"></script>
+  <script defer src="../app.js"></script>
+</head>
+<body style="display: none;">
+  <script>
+    document.addEventListener('DOMContentLoaded', async function() {
+      const allowed = await adminGuard()
+      if (!allowed) throw new Error('Unauthorised')
+      document.body.style.display = 'block'
+      initPage()
+      loadCategories()
+    })
+    
+    async function loadCategories() {
+      const { data: categories } = await supabaseClient
+        .from('categories')
+        .select('*, books(count)')
+        .order('created_at', { ascending: false })
+      
+      const container = document.getElementById('categories-list')
+      container.innerHTML = ''
+      
+      categories?.forEach(cat => {
+        const card = document.createElement('div')
+        card.className = 'card'
+        card.style.marginBottom = '1rem'
+        card.innerHTML = `
+          <div style="display: flex; justify-content: space-between; align-items: center;">
+            <div style="display: flex; gap: 1rem; align-items: center;">
+              <i class="${cat.icon || 'ti-book'}" style="font-size: 2rem; color: var(--color-sky);"></i>
+              <div>
+                <h4 style="font-family: var(--font-heading);">${cat.name}</h4>
+                <small class="text-muted">Slug: ${cat.slug}</small>
+              </div>
+            </div>
+            <div>
+              <span class="badge">${cat.books?.[0]?.count || 0} books</span>
+            </div>
+          </div>
+          <div style="margin-top: 1rem; display: flex; gap: 0.5rem;">
+            <button class="btn btn-outline btn-icon" onclick="editCategory('${cat.id}', '${cat.name}', '${cat.slug}', '${cat.icon}')">
+              <i class="ti ti-edit"></i>
+            </button>
+            <button class="btn btn-outline btn-icon" onclick="deleteCategory('${cat.id}')">
+              <i class="ti ti-trash"></i>
+            </button>
+          </div>
+        `
+        container.appendChild(card)
+      })
+    }
+    
+    async function addCategory(event) {
+      event.preventDefault()
+      
+      const name = document.getElementById('cat-name').value.trim()
+      const icon = document.getElementById('cat-icon').value.trim() || 'ti-book'
+      const slug = name.toLowerCase().replace(/\s+/g, '-')
+      
+      const { error } = await supabaseClient
+        .from('categories')
+        .insert({ name, slug, icon })
+      
+      if (error) {
+        showToast(error.message, 'error')
+        return
+      }
+      
+      document.getElementById('add-category-form').reset()
+      showToast('Category added', 'success')
+      loadCategories()
+    }
+    
+    async function editCategory(id, name, slug, icon) {
+      document.getElementById('edit-cat-id').value = id
+      document.getElementById('edit-cat-name').value = name
+      document.getElementById('edit-cat-icon').value = icon
+      document.getElementById('edit-cat-slug').value = slug
+      showModal('edit-category-modal')
+    }
+    
+    async function updateCategory() {
+      const id = document.getElementById('edit-cat-id').value
+      const name = document.getElementById('edit-cat-name').value
+      const icon = document.getElementById('edit-cat-icon').value
+      const slug = name.toLowerCase().replace(/\s+/g, '-')
+      
+      await supabaseClient
+        .from('categories')
+        .update({ name, slug, icon })
+        .eq('id', id)
+      
+      hideModal('edit-category-modal')
+      showToast('Category updated', 'success')
+      loadCategories()
+    }
+    
+    async function deleteCategory(id) {
+      if (!confirm('Delete this category?')) return
+      await supabaseClient.from('categories').delete().eq('id', id)
+      showToast('Category deleted', 'info')
+      loadCategories()
+    }
+    
+    function toggleCategoryVisibility(id, visible) {
+      supabaseClient.from('categories').update({ visible }).eq('id', id)
+    }
+  </script>
+
+  <main class="main-content">
+    <h2 style="font-family: var(--font-heading);">Categories</h2>
+    
+    <!-- Add Category -->
+    <form id="add-category-form" class="card" onsubmit="addCategory(event)" style="margin-bottom: 2rem;">
+      <h3 style="font-family: var(--font-heading); margin-bottom: 1rem;">Add New Category</h3>
+      <div class="form-group">
+        <label class="form-label">Name</label>
+        <input type="text" id="cat-name" class="form-input" required>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Icon (Tabler icon name)</label>
+        <input type="text" id="cat-icon" class="form-input" placeholder="e.g. ti-book" value="ti-book">
+      </div>
+      <button type="submit" class="btn btn-primary">Add Category</button>
+    </form>
+    
+    <!-- Categories List -->
+    <div id="categories-list">
+      <div class="skeleton" style="height: 100px; border-radius: 12px;"></div>
+      <div class="skeleton" style="height: 100px; border-radius: 12px;"></div>
+    </div>
+  </main>
+  
+  <!-- Edit Modal -->
+  <div class="modal-overlay" id="edit-category-modal">
+    <div class="modal" style="max-width: 400px;">
+      <div class="modal-header">
+        <h3 class="modal-title">Edit Category</h3>
+        <button class="modal-close" onclick="hideModal('edit-category-modal')">&times;</button>
+      </div>
+      <form id="edit-category-form">
+        <input type="hidden" id="edit-cat-id">
+        <div class="form-group">
+          <label class="form-label">Name</label>
+          <input type="text" id="edit-cat-name" class="form-input" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Icon</label>
+          <input type="text" id="edit-cat-icon" class="form-input" required>
+        </div>
+        <input type="hidden" id="edit-cat-slug">
+        <button type="button" class="btn btn-primary" onclick="updateCategory()">Save Changes</button>
+      </form>
+    </div>
+  </div>
+</body>
+</html>

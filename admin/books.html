@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BookHive - Admin Books</title>
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@2.38.0/tabler-icons.min.css">
+  <link rel="stylesheet" href="../style.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script defer src="admin.js"></script>
+  <script defer src="../app.js"></script>
+</head>
+<body style="display: none;">
+  <script>
+    document.addEventListener('DOMContentLoaded', async function() {
+      const allowed = await adminGuard()
+      if (!allowed) throw new Error('Unauthorised')
+      document.body.style.display = 'block'
+      initPage()
+      loadBooks()
+    })
+    
+    async function loadBooks() {
+      const filter = document.querySelector('.tab-filters .tab.active')?.dataset.filter || 'all'
+      const search = document.getElementById('search-input')?.value || ''
+      
+      let query = supabaseClient
+        .from('books')
+        .select('*, categories(name), users(full_name)')
+        .order('created_at', { ascending: false })
+      
+      if (filter !== 'all') {
+        query = query.eq('status', filter)
+      }
+      
+      if (search) {
+        query = query.or('title.ilike.%' + search + '%,author.ilike.%' + search + '%')
+      }
+      
+      const { data: books } = await query
+      
+      const tbody = document.getElementById('books-body')
+      tbody.innerHTML = ''
+      
+      books?.forEach(book => {
+        const tr = document.createElement('tr')
+        tr.innerHTML = `
+          <td><img src="${book.cover_url || ''}" style="width: 40px; height: 50px; object-fit: cover; border-radius: 4px;" onerror="handleImageError(this)"></td>
+          <td>${book.title}</td>
+          <td>${book.author}</td>
+          <td>${book.users?.full_name || '-'}</td>
+          <td>${book.categories?.name || '-'}</td>
+          <td><span class="badge ${book.format === 'digital' ? 'badge-success' : 'badge-secondary'}">${book.format}</span></td>
+          <td>${formatPrice(book.price)}</td>
+          <td><span class="badge ${book.status === 'approved' ? 'badge-success' : book.status === 'pending' ? 'badge-warning' : 'badge-danger'}">${book.status}</span></td>
+          <td>
+            ${book.status === 'pending' ? 
+              `<button class="btn btn-primary btn-icon" onclick="approveBook('${book.id}')"><i class="ti ti-check"></i></button>` : ''}
+            ${book.status === 'pending' || book.status === 'approved' ? 
+              `<button class="btn btn-outline btn-icon" onclick="rejectBook('${book.id}')"><i class="ti ti-x"></i></button>` : ''}
+            <button class="btn btn-outline btn-icon" onclick="editBook('${book.id}')"><i class="ti ti-edit"></i></button>
+            <button class="btn btn-outline btn-icon" onclick="toggleFeatured('${book.id}', ${!book.featured})">
+              <i class="ti ${book.featured ? 'ti-star-filled' : 'ti-star'}"></i>
+            </button>
+            <button class="btn btn-outline btn-icon" onclick="deleteBook('${book.id}')"><i class="ti ti-trash"></i></button>
+          </td>
+        `
+        tbody.appendChild(tr)
+      })
+    }
+    
+    async function approveBook(bookId) {
+      await supabaseClient.from('books').update({ status: 'approved' }).eq('id', bookId)
+      showToast('Book approved', 'success')
+      loadBooks()
+    }
+    
+    async function rejectBook(bookId) {
+      const reason = prompt('Rejection reason (optional):')
+      if (reason === null) return
+      await supabaseClient.from('books').update({ status: 'rejected' }).eq('id', bookId)
+      showToast('Book rejected', 'info')
+      loadBooks()
+    }
+    
+    async function toggleFeatured(bookId, featured) {
+      await supabaseClient.from('books').update({ featured }).eq('id', bookId)
+      showToast(featured ? 'Book featured' : 'Book unfeatured', 'success')
+    }
+    
+    async function deleteBook(bookId) {
+      if (!confirm('Delete this book?')) return
+      await supabaseClient.from('books').delete().eq('id', bookId)
+      loadBooks()
+    }
+    
+    function filterBooks(status) {
+      document.querySelectorAll('.tab-filters .tab').forEach(t => t.classList.remove('active'))
+      document.querySelector(`.tab-filters .tab[data-filter="${status}"]`).classList.add('active')
+      loadBooks()
+    }
+  </script>
+
+  <main class="main-content">
+    <div class="flex-between" style="margin-bottom: 1rem;">
+      <h2 style="font-family: var(--font-heading);">Books</h2>
+      <input type="text" id="search-input" class="form-input" placeholder="Search books..." oninput="loadBooks()" style="width: 250px;">
+    </div>
+    
+    <div class="tab-filters">
+      <button class="tab active" data-filter="all" onclick="filterBooks('all')">All</button>
+      <button class="tab" data-filter="pending" onclick="filterBooks('pending')">Pending</button>
+      <button class="tab" data-filter="approved" onclick="filterBooks('approved')">Approved</button>
+      <button class="tab" data-filter="rejected" onclick="filterBooks('rejected')">Rejected</button>
+      <button class="tab" data-filter="suspended" onclick="filterBooks('suspended')">Suspended</button>
+    </div>
+    
+    <table class="table card">
+      <thead>
+        <tr>
+          <th>Cover</th>
+          <th>Title</th>
+          <th>Author</th>
+          <th>Seller</th>
+          <th>Category</th>
+          <th>Format</th>
+          <th>Price</th>
+          <th>Status</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody id="books-body">
+        <tr><td colspan="9" class="text-center">Loading...</td></tr>
+      </tbody>
+    </table>
+  </main>
+</body>
+</html>

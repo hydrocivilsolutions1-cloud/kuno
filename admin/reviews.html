@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BookHive - Admin Reviews</title>
+  <link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@2.38.0/tabler-icons.min.css">
+  <link rel="stylesheet" href="../style.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script defer src="admin.js"></script>
+  <script defer src="../app.js"></script>
+</head>
+<body style="display: none;">
+  <script>
+    document.addEventListener('DOMContentLoaded', async function() {
+      const allowed = await adminGuard()
+      if (!allowed) throw new Error('Unauthorised')
+      document.body.style.display = 'block'
+      initPage()
+      loadReviews()
+    })
+    
+    async function loadReviews() {
+      const minRating = document.getElementById('rating-filter')?.value || ''
+      
+      let query = supabaseClient
+        .from('reviews')
+        .select('*, books(title), users(full_name)')
+        .order('created_at', { ascending: false })
+      
+      if (minRating) {
+        query = query.gte('rating', minRating)
+      }
+      
+      const { data: reviews } = await query
+      
+      const tbody = document.getElementById('reviews-body')
+      tbody.innerHTML = ''
+      
+      reviews?.forEach(review => {
+        const tr = document.createElement('tr')
+        tr.innerHTML = `
+          <td>${review.books?.title || '-'}</td>
+          <td>${review.users?.full_name || '-'}</td>
+          <td>${renderStars(review.rating)}</td>
+          <td>${review.comment ? review.comment.substring(0, 50) + (review.comment.length > 50 ? '...' : '') : '-'}</td>
+          <td>${formatDate(review.created_at)}</td>
+          <td>
+            <button class="btn btn-outline btn-icon" onclick="deleteReview('${review.id}')"><i class="ti ti-trash"></i></button>
+          </td>
+        `
+        tbody.appendChild(tr)
+      })
+    }
+    
+    async function deleteReview(reviewId) {
+      if (!confirm('Delete this review?')) return
+      await supabaseClient.from('reviews').delete().eq('id', reviewId)
+      showToast('Review deleted', 'info')
+      loadReviews()
+    }
+  </script>
+
+  <main class="main-content">
+    <div class="flex-between" style="margin-bottom: 1rem;">
+      <h2 style="font-family: var(--font-heading);">Reviews</h2>
+      <select id="rating-filter" class="form-select" onchange="loadReviews()">
+        <option value="">All Ratings</option>
+        <option value="5">5 Stars</option>
+        <option value="4">4+ Stars</option>
+        <option value="3">3+ Stars</option>
+        <option value="2">2+ Stars</option>
+        <option value="1">1+ Stars</option>
+      </select>
+    </div>
+    
+    <table class="table card">
+      <thead>
+        <tr>
+          <th>Book</th>
+          <th>Reviewer</th>
+          <th>Rating</th>
+          <th>Comment</th>
+          <th>Date</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody id="reviews-body">
+        <tr><td colspan="6" class="text-center">Loading...</td></tr>
+      </tbody>
+    </table>
+  </main>
+</body>
+</html>

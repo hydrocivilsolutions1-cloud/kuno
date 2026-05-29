@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BookHive - Admin Sellers</title>
+  <link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@2.38.0/tabler-icons.min.css">
+  <link rel="stylesheet" href="../style.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script defer src="admin.js"></script>
+  <script defer src="../app.js"></script>
+</head>
+<body style="display: none;">
+  <script>
+    document.addEventListener('DOMContentLoaded', async function() {
+      const allowed = await adminGuard()
+      if (!allowed) throw new Error('Unauthorised')
+      document.body.style.display = 'block'
+      initPage()
+      loadSellers()
+    })
+    
+    async function loadSellers() {
+      const { data: sellers } = await supabaseClient
+        .from('users')
+        .select('*, seller_profiles(*)')
+        .eq('role', 'seller')
+        .order('created_at', { ascending: false })
+      
+      const tbody = document.getElementById('sellers-body')
+      tbody.innerHTML = ''
+      
+      sellers?.forEach(seller => {
+        const profile = seller.seller_profiles
+        const tr = document.createElement('tr')
+        tr.innerHTML = `
+          <td>${seller.full_name || '-'}</td>
+          <td>${seller.email}</td>
+          <td>${profile?.total_sales || 0}</td>
+          <td>${formatPrice(profile?.total_earned || 0)}</td>
+          <td>${profile?.commission_rate || 10}%</td>
+          <td><span class="badge ${profile?.verified ? 'badge-success' : 'badge-secondary'}">${profile?.verified ? 'Verified' : 'Pending'}</span></td>
+          <td><span class="badge ${seller.status === 'active' ? 'badge-success' : 'badge-danger'}">${seller.status}</span></td>
+          <td>
+            <button class="btn btn-outline btn-icon" onclick="viewStorefront('${seller.full_name}')"><i class="ti ti-store"></i></button>
+            <button class="btn btn-outline btn-icon" onclick="overrideCommission('${seller.id}')"><i class="ti ti-percentage"></i></button>
+            <button class="btn btn-outline btn-icon" onclick="toggleVerify('${seller.id}', ${!profile?.verified})">
+              <i class="ti ${profile?.verified ? 'ti-ban' : 'ti-check'}"></i>
+            </button>
+            <button class="btn btn-outline btn-icon" onclick="toggleSuspend('${seller.id}', '${seller.status}')">
+              <i class="ti ti-alert-triangle"></i>
+            </button>
+            <a href="https://wa.me/258887942211" class="btn btn-outline btn-icon"><i class="ti ti-whatsapp"></i></a>
+          </td>
+        `
+        tbody.appendChild(tr)
+      })
+    }
+    
+    async function overrideCommission(sellerId) {
+      const rate = prompt('Enter new commission rate %:')
+      if (rate === null) return
+      await supabaseClient
+        .from('seller_profiles')
+        .update({ commission_rate: rate })
+        .eq('user_id', sellerId)
+      showToast('Commission rate updated', 'success')
+    }
+    
+    async function toggleVerify(sellerId, verified) {
+      await supabaseClient
+        .from('seller_profiles')
+        .update({ verified })
+        .eq('user_id', sellerId)
+      loadSellers()
+    }
+    
+    async function toggleSuspend(sellerId, status) {
+      await supabaseClient
+        .from('users')
+        .update({ status: status === 'active' ? 'suspended' : 'active' })
+        .eq('id', sellerId)
+      loadSellers()
+    }
+    
+    function viewStorefront(name) {
+      window.location.href = '../shop.html?seller=' + encodeURIComponent(name)
+    }
+  </script>
+
+  <main class="main-content">
+    <h2 style="font-family: var(--font-heading);">Sellers</h2>
+    
+    <table class="table card">
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Email</th>
+          <th>Listings</th>
+          <th>Total Sales</th>
+          <th>Commission</th>
+          <th>Verified</th>
+          <th>Status</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody id="sellers-body">
+        <tr><td colspan="8" class="text-center">Loading...</td></tr>
+      </tbody>
+    </table>
+  </main>
+</body>
+</html>

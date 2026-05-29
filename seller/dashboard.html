@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BookHive - Seller Dashboard</title>
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@2.38.0/tabler-icons.min.css">
+  <link rel="stylesheet" href="../style.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script defer src="../app.js"></script>
+<style>
+    .seller-sidebar { 
+        position: sticky; 
+        top: 84px; 
+        height: fit-content; 
+        background-color: var(--color-light-sky); 
+        width: 250px; 
+        padding: 1rem; 
+        border-radius: var(--radius-medium); 
+    }
+    .seller-nav { display: flex; flex-direction: column; gap: 0.5rem; }
+    .seller-link { 
+        display: flex; 
+        align-items: center; 
+        gap: 0.75rem; 
+        padding: 0.75rem 1rem; 
+        color: var(--color-white); 
+        text-decoration: none; 
+        border-radius: 8px; 
+        transition: all 0.2s ease; 
+    }
+    .seller-link:hover, .seller-link.active { 
+        background-color: rgba(255,255,255,0.15); 
+        color: var(--color-white); 
+    }
+    .hero-title {
+        color: var(--color-light-sky);
+    }
+    </style>
+</head>
+<body style="display: none;">
+  <script>
+    document.addEventListener('DOMContentLoaded', async function() {
+        const allowed = await requireSeller()
+      if (!allowed) throw new Error('Unauthorised')
+      document.body.style.display = 'block'
+      initPage()
+      
+      currentUser = await getUser()
+      
+      const { data: profile } = await supabaseClient
+        .from('users')
+        .select('*')
+        .eq('id', currentUser.id)
+        .single()
+      
+      userProfile = profile
+      
+      const initials = (profile?.full_name || '?').charAt(0).toUpperCase()
+      document.getElementById('user-initials').textContent = initials
+      document.getElementById('user-name').textContent = profile?.full_name || 'Seller'
+      
+      loadOverview()
+    })
+    
+    function showTab(tab) {
+      document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'))
+      document.querySelectorAll('.dashboard-content').forEach(c => c.classList.remove('active'))
+      
+      document.querySelector('.tab[data-tab="' + tab + '"]').classList.add('active')
+      document.getElementById(tab + '-content').classList.add('active')
+      
+      if (tab === 'overview') loadOverview()
+    }
+    
+    async function loadOverview() {
+      const { data: books } = await supabaseClient
+        .from('books')
+        .select('id, total_sales, price')
+        .eq('seller_id', currentUser.id)
+      
+      const totalSales = books?.reduce((sum, b) => sum + (b.total_sales || 0), 0) || 0
+      const totalEarned = books?.reduce((sum, b) => sum + (b.total_sales || 0) * (b.price || 0), 0) || 0
+      
+      document.getElementById('stat-listings').textContent = books?.length || 0
+      document.getElementById('stat-sales').textContent = totalSales
+      document.getElementById('stat-earned').textContent = formatPrice(totalEarned)
+      
+      const { data: withdrawals } = await supabaseClient
+        .from('withdrawals')
+        .select('amount, status')
+        .eq('seller_id', currentUser.id)
+        .eq('status', 'pending')
+      
+      const pendingPayout = withdrawals?.reduce((sum, w) => sum + Number(w.amount), 0) || 0
+      document.getElementById('stat-pending').textContent = formatPrice(pendingPayout)
+      
+      const { data: orders } = await supabaseClient
+        .from('order_items')
+        .select('*, orders(created_at), books(title)')
+        .eq('seller_id', currentUser.id)
+        .order('created_at', { foreignTable: 'orders', ascending: false })
+        .limit(5)
+      
+      const tbody = document.getElementById('recent-orders-body')
+      tbody.innerHTML = ''
+      
+      if (orders && orders.length > 0) {
+        orders.forEach(order => {
+          const tr = document.createElement('tr')
+          tr.innerHTML = `
+            <td>${formatDate(order.orders?.created_at)}</td>
+            <td>${order.books?.title}</td>
+            <td>${formatPrice(order.price)}</td>
+            <td>${order.format}</td>
+          `
+          tbody.appendChild(tr)
+        })
+      }
+    }
+  </script>
+
+  <main class="main-content">
+    <div style="display: grid; grid-template-columns: 250px 1fr; gap: 2rem;">
+      <aside class="seller-sidebar">
+        <div style="font-size: 1.5rem; font-family: var(--font-heading); color: var(--color-white); margin-bottom: 2rem;">
+          BookHive
+        </div>
+        
+        <nav class="seller-nav">
+          <a href="dashboard.html" class="seller-link active">
+            <i class="ti ti-home"></i> Overview
+          </a>
+          <a href="listings.html" class="seller-link">
+            <i class="ti ti-books"></i> My Books
+          </a>
+          <a href="upload.html" class="seller-link">
+            <i class="ti ti-upload"></i> Upload Book
+          </a>
+          <a href="orders.html" class="seller-link">
+            <i class="ti ti-shopping-cart"></i> Orders
+          </a>
+          <a href="earnings.html" class="seller-link">
+            <i class="ti ti-currency-dollar"></i> Earnings
+          </a>
+          <a href="../index.html" class="seller-link">
+            <i class="ti ti-logout"></i> Logout
+          </a>
+        </nav>
+      </aside>
+      
+      <div>
+        <h2 class="hero-title" style="color: var(--color-light-sky);">Seller Dashboard</h2>
+        
+        <div class="grid grid-cols-4" style="margin-top: 1rem;">
+<div class="card">
+            <i class="ti ti-books" style="font-size: 2rem; color: var(--color-light-sky);"></i>
+            <div style="font-size: 1.5rem; font-weight: 700;" id="stat-listings">-</div>
+            <div class="stat-label">Total Listings</div>
+          </div>
+          <div class="card">
+            <i class="ti ti-shopping-cart" style="font-size: 2rem; color: var(--color-light-sky);"></i>
+            <div style="font-size: 1.5rem; font-weight: 700;" id="stat-sales">-</div>
+            <div class="stat-label">Total Sales</div>
+          </div>
+          <div class="card">
+            <i class="ti ti-currency-dollar" style="font-size: 2rem; color: var(--color-light-sky);"></i>
+            <div style="font-size: 1.5rem; font-weight: 700;" id="stat-earned" class="text-light-sky">-</div>
+            <div class="stat-label">Total Earned</div>
+          </div>
+          <div class="card">
+            <i class="ti ti-clock" style="font-size: 2rem; color: var(--color-light-sky);"></i>
+            <div style="font-size: 1.5rem; font-weight: 700;" id="stat-pending" class="text-light-sky">-</div>
+            <div class="stat-label">Pending Payout</div>
+          </div>
+          <div class="card">
+            <i class="ti ti-shopping-cart" style="font-size: 2rem; color: var(--color-light-sky);"></i>
+            <div style="font-size: 1.5rem; font-weight: 700;" id="stat-sales">-</div>
+            <div class="stat-label">Total Sales</div>
+          </div>
+          <div class="card">
+            <i class="ti ti-currency-dollar" style="font-size: 2rem; color: var(--color-light-sky);"></i>
+            <div style="font-size: 1.5rem; font-weight: 700;" id="stat-earned" class="text-light-sky">-</div>
+            <div class="stat-label">Total Earned</div>
+          </div>
+          <div class="card">
+            <i class="ti ti-clock" style="font-size: 2rem; color: var(--color-light-sky);"></i>
+            <div style="font-size: 1.5rem; font-weight: 700;" id="stat-pending" class="text-light-sky">-</div>
+            <div class="stat-label">Pending Payout</div>
+          </div>
+        </div>
+        
+        <div class="card mt-3">
+          <h3 style="font-family: var(--font-heading);">Recent Orders</h3>
+          <table class="table">
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Book</th>
+                <th>Amount</th>
+                <th>Format</th>
+              </tr>
+            </thead>
+            <tbody id="recent-orders-body"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </main>
+</body>
+</html>

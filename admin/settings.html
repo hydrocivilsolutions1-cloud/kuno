@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BookHive - Admin Settings</title>
+  <link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@2.38.0/tabler-icons.min.css">
+  <link rel="stylesheet" href="../style.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script defer src="admin.js"></script>
+  <script defer src="../app.js"></script>
+</head>
+<body style="display: none;">
+  <script>
+    document.addEventListener('DOMContentLoaded', async function() {
+      const allowed = await adminGuard()
+      if (!allowed) throw new Error('Unauthorised')
+      document.body.style.display = 'block'
+      initPage()
+      loadSettings()
+    })
+    
+    async function loadSettings() {
+      const { data: settings } = await supabaseClient
+        .from('settings')
+        .select('*')
+        .eq('id', 1)
+        .single()
+      
+      document.getElementById('setting-commission').value = settings?.commission_percent || 10
+      document.getElementById('setting-auto-approve').checked = settings?.auto_approve_books || false
+      document.getElementById('setting-seller-reg').checked = settings?.seller_registration_open || true
+      document.getElementById('setting-donations').checked = settings?.donations_enabled ?? true
+      document.getElementById('setting-featured-slots').value = settings?.featured_slots || 6
+      document.getElementById('setting-maintenance').checked = settings?.maintenance_mode || false
+      document.getElementById('setting-whatsapp').value = settings?.admin_whatsapp || '+265887942211'
+      document.getElementById('setting-paychangu').value = settings?.paychangu_key || ''
+      document.getElementById('setting-name').value = settings?.platform_name || 'BookHive'
+      document.getElementById('setting-tagline').value = settings?.platform_tagline || 'Knowledge lives here'
+    }
+    
+    async function saveSettings() {
+      const btn = event.target
+      setLoading(btn, true)
+      
+      const { error } = await supabaseClient
+        .from('settings')
+        .upsert({
+          id: 1,
+          commission_percent: document.getElementById('setting-commission').value,
+          auto_approve_books: document.getElementById('setting-auto-approve').checked,
+          seller_registration_open: document.getElementById('setting-seller-reg').checked,
+          donations_enabled: document.getElementById('setting-donations').checked,
+          featured_slots: document.getElementById('setting-featured-slots').value,
+          maintenance_mode: document.getElementById('setting-maintenance').checked,
+          admin_whatsapp: document.getElementById('setting-whatsapp').value,
+          paychangu_key: document.getElementById('setting-paychangu').value,
+          platform_name: document.getElementById('setting-name').value,
+          platform_tagline: document.getElementById('setting-tagline').value
+        })
+      
+      setLoading(btn, false)
+      
+      if (error) {
+        showToast(error.message, 'error')
+      } else {
+        showToast('Settings saved', 'success')
+      }
+    }
+    
+    async function clearPendingBooks() {
+      if (!confirm('Delete all pending books?')) return
+      await supabaseClient.from('books').delete().eq('status', 'pending')
+      showToast('Pending books cleared', 'info')
+    }
+    
+    async function clearBannedUsers() {
+      if (!confirm('Delete all banned users?')) return
+      const { data: users } = await supabaseClient.from('users').select('id').eq('status', 'banned')
+      for (const user of users || []) {
+        await supabaseClient.from('users').delete().eq('id', user.id)
+      }
+      showToast('Banned users cleared', 'info')
+    }
+  </script>
+
+  <main class="main-content">
+    <h2 style="font-family: var(--font-heading);">Settings</h2>
+    
+    <form class="card" onsubmit="event.preventDefault(); saveSettings()">
+      <div class="form-group">
+        <label class="form-label">Platform Commission %</label>
+        <input type="number" id="setting-commission" class="form-input" min="0" max="100">
+      </div>
+      
+      <div class="form-group">
+        <label style="display: flex; align-items: center; gap: 0.5rem; cursor: pointer;">
+          <input type="checkbox" id="setting-auto-approve">
+          <span>Auto-approve books</span>
+        </label>
+      </div>
+      
+      <div class="form-group">
+        <label style="display: flex; align-items: center; gap: 0.5rem; cursor: pointer;">
+          <input type="checkbox" id="setting-seller-reg">
+          <span>Seller registration open</span>
+        </label>
+      </div>
+      
+      <div class="form-group">
+        <label style="display: flex; align-items: center; gap: 0.5rem; cursor: pointer;">
+          <input type="checkbox" id="setting-donations">
+          <span>Donations enabled</span>
+        </label>
+      </div>
+      
+      <div class="form-group">
+        <label class="form-label">Featured Book Slots</label>
+        <input type="number" id="setting-featured-slots" class="form-input" min="1" max="6">
+      </div>
+      
+      <div class="form-group">
+        <label style="display: flex; align-items: center; gap: 0.5rem; cursor: pointer;">
+          <input type="checkbox" id="setting-maintenance">
+          <span>Maintenance mode</span>
+        </label>
+      </div>
+      
+      <div class="form-group">
+        <label class="form-label">Admin WhatsApp</label>
+        <input type="text" id="setting-whatsapp" class="form-input">
+      </div>
+      
+      <div class="form-group">
+        <label class="form-label">PayChangu Public Key</label>
+        <input type="text" id="setting-paychangu" class="form-input">
+      </div>
+      
+      <div class="form-group">
+        <label class="form-label">Platform Name</label>
+        <input type="text" id="setting-name" class="form-input">
+      </div>
+      
+      <div class="form-group">
+        <label class="form-label">Platform Tagline</label>
+        <input type="text" id="setting-tagline" class="form-input">
+      </div>
+      
+      <button type="submit" class="btn btn-primary">Save Settings</button>
+    </form>
+    
+    <!-- Danger Zone -->
+    <div class="card" style="margin-top: 2rem; border-color: #ef4444;">
+      <h3 style="font-family: var(--font-heading); color: #ef4444; margin-bottom: 1rem;">Danger Zone</h3>
+      <div style="display: flex; gap: 1rem;">
+        <button class="btn btn-outline" onclick="clearPendingBooks()" style="border-color: #ef4444; color: #ef4444;">
+          <i class="ti ti-trash"></i> Clear Pending Books
+        </button>
+        <button class="btn btn-outline" onclick="clearBannedUsers()" style="border-color: #ef4444; color: #ef4444;">
+          <i class="ti ti-trash"></i> Clear Banned Users
+        </button>
+      </div>
+    </div>
+  </main>
+</body>
+</html>

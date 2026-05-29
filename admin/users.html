@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BookHive - Admin Users</title>
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@2.38.0/tabler-icons.min.css">
+  <link rel="stylesheet" href="../style.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script defer src="admin.js"></script>
+  <script defer src="../app.js"></script>
+</head>
+<body style="display: none;">
+  <script>
+    document.addEventListener('DOMContentLoaded', async function() {
+      const allowed = await adminGuard()
+      if (!allowed) throw new Error('Unauthorised')
+      document.body.style.display = 'block'
+      initPage()
+      loadUsers()
+    })
+    
+    async function loadUsers() {
+      const search = document.getElementById('search-input')?.value || ''
+      const roleFilter = document.getElementById('role-filter')?.value || ''
+      const statusFilter = document.getElementById('status-filter')?.value || ''
+      
+      let query = supabaseClient
+        .from('users')
+        .select('*, seller_profiles!users_id_fkey(verified)')
+        .order('created_at', { ascending: false })
+      
+      if (search) {
+        query = query.or('full_name.ilike.%' + search + '%,email.ilike.%' + search + '%')
+      }
+      
+      if (roleFilter) {
+        query = query.eq('role', roleFilter)
+      }
+      
+      if (statusFilter) {
+        query = query.eq('status', statusFilter)
+      }
+      
+      const { data: users } = await query
+      
+      const tbody = document.getElementById('users-body')
+      tbody.innerHTML = ''
+      
+      users?.forEach(user => {
+        const tr = document.createElement('tr')
+        tr.innerHTML = `
+          <td><input type="checkbox" data-id="${user.id}"></td>
+          <td><div class="avatar-placeholder" style="width: 32px; height: 32px;">${(user.full_name || '?').charAt(0)}</div></td>
+          <td>${user.full_name || '-'}</td>
+          <td>${user.email}</td>
+          <td><span class="badge ${user.role === 'admin' ? 'badge-success' : user.role === 'seller' ? 'badge-warning' : 'badge-secondary'}">${user.role}</span></td>
+          <td><span class="badge ${user.status === 'active' ? 'badge-success' : 'badge-danger'}">${user.status}</span></td>
+          <td>${formatDate(user.created_at)}</td>
+          <td>
+            <button class="btn btn-outline btn-icon" onclick="viewUser('${user.id}')"><i class="ti ti-eye"></i></button>
+            <select onchange="changeRole('${user.id}', this.value)" style="padding: 0.25rem;">
+              <option value="buyer" ${user.role === 'buyer' ? 'selected' : ''}>Buyer</option>
+              <option value="seller" ${user.role === 'seller' ? 'selected' : ''}>Seller</option>
+              <option value="admin" ${user.role === 'admin' ? 'selected' : ''}>Admin</option>
+            </select>
+            <button class="btn btn-outline btn-icon" onclick="toggleBan('${user.id}', ${user.status === 'active'})">
+              <i class="ti ${user.status === 'active' ? 'ti-ban' : 'ti-check'}"></i>
+            </button>
+            <button class="btn btn-outline btn-icon" onclick="deleteUser('${user.id}')"><i class="ti ti-trash"></i></button>
+          </td>
+        `
+        tbody.appendChild(tr)
+      })
+    }
+    
+    async function viewUser(userId) {
+      const { data: user } = await supabaseClient
+        .from('users')
+        .select('*, seller_profiles(*)')
+        .eq('id', userId)
+        .single()
+      
+      const { data: orders } = await supabaseClient
+        .from('orders')
+        .select('total_amount')
+        .eq('buyer_id', userId)
+      
+      const totalSpent = orders?.reduce((sum, o) => sum + Number(o.total_amount), 0) || 0
+      
+      document.getElementById('view-user-name').textContent = user.full_name || '-'
+      document.getElementById('view-user-email').textContent = user.email
+      document.getElementById('view-user-role').textContent = user.role
+      document.getElementById('view-user-status').textContent = user.status
+      document.getElementById('view-user-orders').textContent = orders?.length || 0
+      document.getElementById('view-user-spent').textContent = formatPrice(totalSpent)
+      
+      showModal('view-user-modal')
+    }
+    
+    async function changeRole(userId, role) {
+      await supabaseClient.from('users').update({ role }).eq('id', userId)
+      loadUsers()
+    }
+    
+    async function toggleBan(userId, isBanned) {
+      if (!confirm('Are you sure?')) return
+      await supabaseClient.from('users').update({ status: isBanned ? 'banned' : 'active' }).eq('id', userId)
+      loadUsers()
+    }
+    
+    async function deleteUser(userId) {
+      if (!confirm('Delete this user permanently?')) return
+      await supabaseClient.from('users').delete().eq('id', userId)
+      loadUsers()
+    }
+    
+    function exportCSV() {
+      const rows = [['Name', 'Email', 'Role', 'Status', 'Joined']]
+      document.querySelectorAll('#users-body tr').forEach(tr => {
+        const cells = tr.querySelectorAll('td')
+        rows.push([
+          cells[2].textContent,
+          cells[3].textContent,
+          cells[4].querySelector('span').textContent,
+          cells[5].querySelector('span').textContent,
+          cells[6].textContent
+        ])
+      })
+      
+      const csv = rows.map(r => r.map(c => '"' + c.replace(/"/g, '""') + '"').join(',')).join('\n')
+      const blob = new Blob([csv], { type: 'text/csv' })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = 'users.csv'
+      a.click()
+    }
+  </script>
+
+  <main class="main-content">
+    <div class="flex-between" style="margin-bottom: 1rem;">
+      <h2 style="font-family: var(--font-heading);">Users</h2>
+      <button class="btn btn-outline" onclick="exportCSV()">
+        <i class="ti ti-download"></i> Export CSV
+      </button>
+    </div>
+    
+    <div style="display: flex; gap: 1rem; margin-bottom: 1rem;">
+      <input type="text" id="search-input" class="form-input" placeholder="Search users..." oninput="loadUsers()">
+      <select id="role-filter" class="form-select" onchange="loadUsers()">
+        <option value="">All Roles</option>
+        <option value="buyer">Buyer</option>
+        <option value="seller">Seller</option>
+        <option value="admin">Admin</option>
+      </select>
+      <select id="status-filter" class="form-select" onchange="loadUsers()">
+        <option value="">All Status</option>
+        <option value="active">Active</option>
+        <option value="banned">Banned</option>
+      </select>
+    </div>
+    
+    <table class="table card">
+      <thead>
+        <tr>
+          <th><input type="checkbox" onclick="toggleAll(this)"></th>
+          <th>Avatar</th>
+          <th>Name</th>
+          <th>Email</th>
+          <th>Role</th>
+          <th>Status</th>
+          <th>Join Date</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody id="users-body">
+        <tr><td colspan="8" class="text-center">Loading...</td></tr>
+      </tbody>
+    </table>
+  </main>
+  
+  <!-- View User Modal -->
+  <div class="modal-overlay" id="view-user-modal">
+    <div class="modal" style="max-width: 500px;">
+      <div class="modal-header">
+        <h3 class="modal-title">User Profile</h3>
+        <button class="modal-close" onclick="hideModal('view-user-modal')">&times;</button>
+      </div>
+      <div id="view-user-content">
+        <div style="margin-bottom: 1rem;">
+          <strong>Name:</strong> <span id="view-user-name"></span>
+        </div>
+        <div style="margin-bottom: 1rem;">
+          <strong>Email:</strong> <span id="view-user-email"></span>
+        </div>
+        <div style="margin-bottom: 1rem;">
+          <strong>Role:</strong> <span id="view-user-role"></span>
+        </div>
+        <div style="margin-bottom: 1rem;">
+          <strong>Orders:</strong> <span id="view-user-orders"></span>
+        </div>
+        <div style="margin-bottom: 1rem;">
+          <strong>Total Spent:</strong> <span id="view-user-spent"></span>
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

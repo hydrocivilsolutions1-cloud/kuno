@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BookHive - Admin Dashboard</title>
+  <link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@2.38.0/tabler-icons.min.css">
+  <link rel="stylesheet" href="../style.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script defer src="admin.js"></script>
+  <script defer src="../app.js"></script>
+</head>
+<body style="display: none;">
+  <script>
+    document.addEventListener('DOMContentLoaded', async function() {
+      const allowed = await requireAdmin()
+      if (!allowed) throw new Error('Unauthorised')
+      document.body.style.display = 'block'
+      
+      loadStats()
+      loadRecentTransactions()
+      loadPendingActions()
+      setupRealtime()
+    })
+    
+    async function loadStats() {
+      const { count: usersCount } = await supabaseClient.from('users').select('*', { count: 'exact' })
+      const { count: booksCount } = await supabaseClient.from('books').select('*', { count: 'exact' })
+      const { count: ordersCount } = await supabaseClient.from('orders').select('*', { count: 'exact' })
+      const { data: revenueData } = await supabaseClient.from('orders').select('total_amount').eq('status', 'completed')
+      const { data: donationsData } = await supabaseClient.from('donations').select('amount')
+      const totalRevenue = revenueData?.reduce((sum, o) => sum + Number(o.total_amount), 0) || 0
+      const totalDonations = donationsData?.reduce((sum, d) => sum + Number(d.amount), 0) || 0
+      
+      document.getElementById('stat-users').textContent = usersCount || 0
+      document.getElementById('stat-books').textContent = booksCount || 0
+      document.getElementById('stat-orders').textContent = ordersCount || 0
+      document.getElementById('stat-revenue').textContent = formatPrice(totalRevenue)
+      document.getElementById('stat-donations').textContent = formatPrice(totalDonations)
+      document.getElementById('stat-commission').textContent = formatPrice(totalRevenue * 0.1)
+    }
+    
+    async function loadRecentTransactions() {
+      const { data: transactions } = await supabaseClient
+        .from('transactions')
+        .select('*, users(full_name)')
+        .order('created_at', { ascending: false })
+        .limit(10)
+      
+      const tbody = document.getElementById('transactions-body')
+      tbody.innerHTML = ''
+      
+      transactions?.forEach(t => {
+        const tr = document.createElement('tr')
+        tr.innerHTML = `
+          <td>${t.reference}</td>
+          <td><span class="badge ${t.type === 'purchase' ? 'badge-success' : 'badge-secondary'}">${t.type}</span></td>
+          <td>${formatPrice(t.amount)}</td>
+          <td>${formatPrice(t.commission)}</td>
+          <td><span class="badge ${t.status === 'completed' ? 'badge-success' : 'badge-warning'}">${t.status}</span></td>
+          <td>${formatDate(t.created_at)}</td>
+        `
+        tbody.appendChild(tr)
+      })
+    }
+    
+    async function loadPendingActions() {
+      const { count: pendingBooks } = await supabaseClient.from('books').select('*', { count: 'exact' }).eq('status', 'pending')
+      const { count: pendingPayouts } = await supabaseClient.from('withdrawals').select('*', { count: 'exact' }).eq('status', 'pending')
+      
+      document.getElementById('pending-books').textContent = pendingBooks || 0
+      document.getElementById('pending-payouts').textContent = pendingPayouts || 0
+    }
+    
+    function setupRealtime() {
+      supabaseClient
+        .channel('orders')
+        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'orders' }, payload => {
+          showToast('New order received', 'info')
+          loadRecentTransactions()
+        })
+        .subscribe()
+    }
+    
+    async function logout() {
+      await supabaseClient.auth.signOut()
+      window.location.href = '../index.html'
+    }
+  </script>
+
+  <div class="admin-layout">
+    <nav class="admin-sidebar active" style="background-color: var(--color-light-sky); padding: 1rem;">
+      <div style="padding: 1rem 0;">
+        <a href="index.html" style="font-size: 1.5rem; font-family: var(--font-heading); color: var(--color-white);">BookHive</a>
+      </div>
+      
+      <div style="display: flex; flex-direction: column; gap: 0.5rem;">
+        <a href="index.html" class="sidebar-link active"><i class="ti ti-dashboard"></i> Dashboard</a>
+        <a href="users.html" class="sidebar-link"><i class="ti ti-users"></i> Users</a>
+        <a href="books.html" class="sidebar-link"><i class="ti ti-books"></i> Books</a>
+        <a href="orders.html" class="sidebar-link"><i class="ti ti-shopping-cart"></i> Orders</a>
+        <a href="finances.html" class="sidebar-link"><i class="ti ti-receipt"></i> Finances</a>
+        <a href="sellers.html" class="sidebar-link"><i class="ti ti-user-star"></i> Sellers</a>
+        <a href="reviews.html" class="sidebar-link"><i class="ti ti-message"></i> Reviews</a>
+        <a href="categories.html" class="sidebar-link"><i class="ti ti-category"></i> Categories</a>
+        <a href="settings.html" class="sidebar-link"><i class="ti ti-settings"></i> Settings</a>
+        <a href="#" onclick="logout(); return false;" class="sidebar-link"><i class="ti ti-logout"></i> Logout</a>
+      </div>
+    </nav>
+    
+    <main class="admin-main">
+      <div class="admin-header">
+        <h1 style="font-family: var(--font-heading); color: var(--color-light-sky);">Dashboard</h1>
+      </div>
+      
+      <!-- Stats -->
+      <div class="grid grid-cols-6">
+        <div class="card">
+          <i class="ti ti-users" style="font-size: 2rem; color: var(--color-sky);"></i>
+          <div style="font-size: 1.5rem; font-weight: 700;" id="stat-users">-</div>
+          <div class="stat-label">Total Users</div>
+        </div>
+        <div class="card">
+          <i class="ti ti-books" style="font-size: 2rem; color: var(--color-sky);"></i>
+          <div style="font-size: 1.5rem; font-weight: 700;" id="stat-books">-</div>
+          <div class="stat-label">Total Books</div>
+        </div>
+        <div class="card">
+          <i class="ti ti-shopping-cart" style="font-size: 2rem; color: var(--color-sky);"></i>
+          <div style="font-size: 1.5rem; font-weight: 700;" id="stat-orders">-</div>
+          <div class="stat-label">Total Orders</div>
+        </div>
+        <div class="card">
+          <i class="ti ti-currency-dollar" style="font-size: 2rem; color: var(--color-sky);"></i>
+          <div style="font-size: 1.5rem; font-weight: 700;" id="stat-revenue" class="text-sky">-</div>
+          <div class="stat-label">Revenue MWK</div>
+        </div>
+        <div class="card">
+          <i class="ti ti-heart" style="font-size: 2rem; color: var(--color-sky);"></i>
+          <div style="font-size: 1.5rem; font-weight: 700;" id="stat-donations" class="text-sky">-</div>
+          <div class="stat-label">Donations MWK</div>
+        </div>
+        <div class="card">
+          <i class="ti ti-percentage" style="font-size: 2rem; color: var(--color-sky);"></i>
+          <div style="font-size: 1.5rem; font-weight: 700;" id="stat-commission" class="text-sky">-</div>
+          <div class="stat-label">Commission MWK</div>
+        </div>
+      </div>
+      
+      <!-- Lower Section -->
+      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 2rem; margin-top: 2rem;">
+        <!-- Recent Transactions -->
+        <div>
+          <h3 style="font-family: var(--font-heading); margin-bottom: 1rem;">Recent Transactions</h3>
+          <table class="table card">
+            <thead>
+              <tr>
+                <th>Reference</th>
+                <th>Type</th>
+                <th>Amount</th>
+                <th>Commission</th>
+                <th>Status</th>
+                <th>Date</th>
+              </tr>
+            </thead>
+            <tbody id="transactions-body">
+              <tr><td colspan="6" class="text-center">Loading...</td></tr>
+            </tbody>
+          </table>
+        </div>
+        
+        <!-- Pending Actions -->
+        <div>
+          <h3 style="font-family: var(--font-heading); margin-bottom: 1rem;">Pending Actions</h3>
+          <div class="card">
+            <div style="display: flex; justify-content: space-between; margin-bottom: 1rem;">
+              <span>Books awaiting approval</span>
+              <strong id="pending-books">-</strong>
+            </div>
+            <a href="books.html" class="btn btn-primary btn-icon" style="width: 100%;">
+              <i class="ti ti-arrow-right"></i>
+            </a>
+          </div>
+          <div class="card mt-2">
+            <div style="display: flex; justify-content: space-between; margin-bottom: 1rem;">
+              <span>Payout requests</span>
+              <strong id="pending-payouts">-</strong>
+            </div>
+            <a href="finances.html" class="btn btn-primary btn-icon" style="width: 100%;">
+              <i class="ti ti-arrow-right"></i>
+            </a>
+          </div>
+        </div>
+      </div>
+      
+      <!-- Chart Canvas -->
+      <div class="card" style="margin-top: 2rem;">
+        <h3 style="font-family: var(--font-heading); margin-bottom: 1rem;">Revenue (Last 30 Days)</h3>
+        <canvas id="revenue-chart" height="100"></canvas>
+      </div>
+    </main>
+  </div>
+  
+  <script>
+    // Draw revenue chart
+    (async function() {
+      const canvas = document.getElementById('revenue-chart')
+      const ctx = canvas.getContext('2d')
+      
+      const { data: orders } = await supabaseClient
+        .from('orders')
+        .select('total_amount, created_at')
+        .eq('status', 'completed')
+        .order('created_at', { ascending: false })
+      
+      // Aggregate by day
+      const dailyRevenue = {}
+      orders?.forEach(order => {
+        const day = new Date(order.created_at).toDateString()
+        dailyRevenue[day] = (dailyRevenue[day] || 0) + Number(order.total_amount)
+      })
+      
+      const days = Object.keys(dailyRevenue).slice(0, 30).reverse()
+      const values = days.map(d => dailyRevenue[d] || 0)
+      const maxVal = Math.max(...values, 1000)
+      
+      const width = canvas.width
+      const height = canvas.height
+      const barWidth = width / days.length - 2
+      
+      ctx.fillStyle = 'var(--color-sky)'
+      values.forEach((val, i) => {
+        const barHeight = (val / maxVal) * height
+        ctx.fillRect(i * (barWidth + 2), height - barHeight, barWidth, barHeight)
+      })
+    })()
+  </script>
+</body>
+</html>

@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BookHive - Upload Book</title>
+  <link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@2.38.0/tabler-icons.min.css">
+  <link rel="stylesheet" href="../style.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script defer src="../app.js"></script>
+</head>
+<body>
+  <script>
+    document.addEventListener('DOMContentLoaded', async function() {
+      const allowed = await requireSeller()
+      if (!allowed) throw new Error('Unauthorised')
+      initPage()
+      loadCategories()
+    })
+    
+    async function loadCategories() {
+      const { data: categories } = await supabaseClient
+        .from('categories')
+        .select('id, name')
+        .eq('visible', true)
+        .order('name')
+      
+      const select = document.getElementById('book-category')
+      categories?.forEach(cat => {
+        const option = document.createElement('option')
+        option.value = cat.id
+        option.textContent = cat.name
+        select.appendChild(option)
+      })
+    }
+    
+    function toggleDigitalFields() {
+      const format = document.querySelector('input[name="format"]:checked')?.value
+      document.getElementById('pdf-field').style.display = ['digital', 'both'].includes(format) ? 'block' : 'none'
+      document.getElementById('preview-field').style.display = ['digital', 'both'].includes(format) ? 'block' : 'none'
+    }
+    
+    async function uploadBook(event) {
+      event.preventDefault()
+      
+      const form = event.target
+      const submitBtn = form.querySelector('button[type="submit"]')
+      setLoading(submitBtn, true)
+      
+      const user = await getUser()
+      const format = document.querySelector('input[name="format"]:checked')?.value || 'physical'
+      
+      // Upload cover image
+      const coverFile = document.getElementById('cover-image').files[0]
+      let coverUrl = ''
+      if (coverFile) {
+        const { data: coverData } = await supabaseClient.storage
+          .from('covers')
+          .upload('cover_' + Date.now() + '_' + coverFile.name, coverFile)
+        coverUrl = coverData ? supabaseClient.storage.from('covers').getPublicUrl(coverData.path).data.publicUrl : ''
+      }
+      
+      // Upload PDF if digital/both
+      let pdfUrl = ''
+      if (['digital', 'both'].includes(format)) {
+        const pdfFile = document.getElementById('book-pdf').files[0]
+        if (pdfFile) {
+          const { data: pdfData } = await supabaseClient.storage
+            .from('books')
+            .upload('book_' + Date.now() + '_' + pdfFile.name, pdfFile)
+          pdfUrl = pdfData ? supabaseClient.storage.from('books').getPublicUrl(pdfData.path).data.publicUrl : ''
+        }
+      }
+      
+      // Upload preview if digital/both
+      let previewUrl = ''
+      if (['digital', 'both'].includes(format)) {
+        const previewFile = document.getElementById('book-preview').files[0]
+        if (previewFile) {
+          const { data: previewData } = await supabaseClient.storage
+            .from('previews')
+            .upload('preview_' + Date.now() + '_' + previewFile.name, previewFile)
+          previewUrl = previewData ? supabaseClient.storage.from('previews').getPublicUrl(previewData.path).data.publicUrl : ''
+        }
+      }
+      
+      // Insert book
+      const { data: book, error } = await supabaseClient
+        .from('books')
+        .insert({
+          seller_id: user.id,
+          title: document.getElementById('book-title').value,
+          author: document.getElementById('book-author').value,
+          isbn: document.getElementById('book-isbn').value,
+          category_id: document.getElementById('book-category').value,
+          format: format,
+          price: document.getElementById('book-price').value,
+          description: document.getElementById('book-description').value,
+          cover_url: coverUrl,
+          pdf_url: pdfUrl,
+          preview_url: previewUrl
+        })
+        .select()
+        .single()
+      
+      setLoading(submitBtn, false)
+      
+      if (error) {
+        showToast(error.message, 'error')
+        return
+      }
+      
+      showToast('Book submitted for review!', 'success')
+      form.reset()
+    }
+    
+    function setLoading(btn, loading) {
+      if (loading) {
+        btn.disabled = true
+        btn.innerHTML = '<span class="spinner"></span> Submitting...'
+      } else {
+        btn.disabled = false
+        btn.innerHTML = 'Submit for Review'
+      }
+    }
+  </script>
+
+  <main class="main-content">
+    <h2 class="hero-title" style="color: var(--color-light-sky);">Upload New Book</h2>
+    
+    <form id="upload-form" class="card" onsubmit="uploadBook(event)" style="max-width: 700px;">
+      <div class="form-group">
+        <label class="form-label">Title *</label>
+        <input type="text" id="book-title" class="form-input" required>
+      </div>
+      
+      <div class="form-group">
+        <label class="form-label">Author *</label>
+        <input type="text" id="book-author" class="form-input" required>
+      </div>
+      
+      <div class="form-group">
+        <label class="form-label">ISBN (optional)</label>
+        <input type="text" id="book-isbn" class="form-input">
+      </div>
+      
+      <div class="form-group">
+        <label class="form-label">Category *</label>
+        <select id="book-category" class="form-select" required>
+          <option value="">Select category</option>
+        </select>
+      </div>
+      
+      <div class="form-group">
+        <label class="form-label">Format *</label>
+        <div style="display: flex; gap: 1rem;">
+          <label><input type="radio" name="format" value="digital" onchange="toggleDigitalFields()"> Digital</label>
+          <label><input type="radio" name="format" value="physical" onchange="toggleDigitalFields()"> Physical</label>
+          <label><input type="radio" name="format" value="both" onchange="toggleDigitalFields()" checked> Both</label>
+        </div>
+      </div>
+      
+      <div class="form-group">
+        <label class="form-label">Price (MWK) *</label>
+        <input type="number" id="book-price" class="form-input" required min="100">
+      </div>
+      
+      <div class="form-group">
+        <label class="form-label">Cover Image *</label>
+        <input type="file" id="cover-image" accept="image/*" required>
+      </div>
+      
+      <div id="pdf-field" class="form-group">
+        <label class="form-label">PDF File (Digital/Both)</label>
+        <input type="file" id="book-pdf" accept="application/pdf">
+      </div>
+      
+      <div id="preview-field" class="form-group">
+        <label class="form-label">Preview PDF (First Chapter)</label>
+        <input type="file" id="book-preview" accept="application/pdf">
+      </div>
+      
+      <div class="form-group">
+        <label class="form-label">Description</label>
+        <textarea id="book-description" class="form-textarea" placeholder="Book description..."></textarea>
+      </div>
+      
+      <button type="submit" class="btn btn-primary">Submit for Review</button>
+    </form>
+  </main>
+</body>
+</html>

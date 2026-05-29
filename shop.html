@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BookHive - Browse Books</title>
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@2.38.0/tabler-icons.min.css">
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <script>
+    let allBooks = []
+    let currentPage = 0
+    const pageSize = 20
+    let activeFilters = {
+      search: '',
+      categories: [],
+      format: '',
+      minPrice: '',
+      maxPrice: '',
+      minRating: ''
+    }
+    
+    document.addEventListener('DOMContentLoaded', async function() {
+      initPage()
+      loadFilters()
+      await loadBooks(true)
+      
+      // Setup search
+      document.getElementById('search-input').addEventListener('input', debounce(searchBooks, 300))
+      
+      // Setup format filters
+      document.querySelectorAll('input[name="format"]').forEach(input => {
+        input.addEventListener('change', () => {
+          activeFilters.format = input.value
+          loadBooks(true)
+        })
+      })
+      
+      // Setup rating filters
+      document.querySelectorAll('input[name="rating"]').forEach(input => {
+        input.addEventListener('change', () => {
+          activeFilters.minRating = input.value
+          loadBooks(true)
+        })
+      })
+      
+      // Setup price filters
+      document.getElementById('min-price').addEventListener('change', e => {
+        activeFilters.minPrice = e.target.value
+        loadBooks(true)
+      })
+      document.getElementById('max-price').addEventListener('change', e => {
+        activeFilters.maxPrice = e.target.value
+        loadBooks(true)
+      })
+      
+      // Setup sort
+      document.getElementById('sort-select').addEventListener('change', e => {
+        loadBooks(true)
+      })
+    })
+    
+    async function loadFilters() {
+      const { data: categories } = await supabaseClient
+        .from('categories')
+        .select('id, name, slug')
+        .eq('visible', true)
+        .order('name')
+      
+      const container = document.getElementById('category-filters')
+      container.innerHTML = ''
+      categories?.forEach(cat => {
+        const div = document.createElement('div')
+        div.className = 'form-group'
+        div.innerHTML = `
+          <label style="display: flex; align-items: center; gap: 0.5rem; cursor: pointer;">
+            <input type="checkbox" value="${cat.id}" onchange="toggleCategory('${cat.id}')">
+            <span>${cat.name}</span>
+          </label>
+        `
+        container.appendChild(div)
+      })
+      
+      // Check URL params
+      const category = getUrlParam('category')
+      if (category) {
+        activeFilters.categories = [category]
+        const catCheckbox = document.querySelector(`input[value="${category}"]`)
+        if (catCheckbox) catCheckbox.checked = true
+      }
+      
+      const search = getUrlParam('search')
+      if (search) {
+        activeFilters.search = search
+        document.getElementById('search-input').value = search
+      }
+    }
+    
+    function toggleCategory(id) {
+      const index = activeFilters.categories.indexOf(id)
+      if (index > -1) {
+        activeFilters.categories.splice(index, 1)
+      } else {
+        activeFilters.categories.push(id)
+      }
+      loadBooks(true)
+    }
+    
+    function searchBooks() {
+      activeFilters.search = document.getElementById('search-input').value.trim()
+      loadBooks(true)
+    }
+    
+    function debounce(func, wait) {
+      let timeout
+      return function executedFunction(...args) {
+        const later = () => {
+          clearTimeout(timeout)
+          func(...args)
+        }
+        clearTimeout(timeout)
+        timeout = setTimeout(later, wait)
+      }
+    }
+    
+    async function loadBooks(reset = false) {
+      if (reset) {
+        currentPage = 0
+        allBooks = []
+      }
+      
+      let query = supabaseClient
+        .from('books')
+        .select('*, categories(name)', { count: 'exact' })
+        .eq('status', 'approved')
+      
+      // Apply filters
+      if (activeFilters.search) {
+        query = query.or(`title.ilike.%${activeFilters.search}%,author.ilike.%${activeFilters.search}%`)
+      }
+      
+      if (activeFilters.categories.length > 0) {
+        query = query.in('category_id', activeFilters.categories)
+      }
+      
+      if (activeFilters.format) {
+        query = query.eq('format', activeFilters.format)
+      }
+      
+      if (activeFilters.minPrice) {
+        query = query.gte('price', activeFilters.minPrice)
+      }
+      
+      if (activeFilters.maxPrice) {
+        query = query.lte('price', activeFilters.maxPrice)
+      }
+      
+      if (activeFilters.minRating) {
+        query = query.gte('average_rating', activeFilters.minRating)
+      }
+      
+      // Apply sorting
+      const sortBy = document.getElementById('sort-select').value
+      switch (sortBy) {
+        case 'newest':
+          query = query.order('created_at', { ascending: false })
+          break
+        case 'price-low':
+          query = query.order('price', { ascending: true })
+          break
+        case 'price-high':
+          query = query.order('price', { ascending: false })
+          break
+        case 'bestselling':
+          query = query.order('total_sales', { ascending: false })
+          break
+        case 'top-rated':
+          query = query.order('average_rating', { ascending: false })
+          break
+        default:
+          query = query.order('created_at', { ascending: false })
+      }
+      
+      query = query.range(currentPage * pageSize, (currentPage + 1) * pageSize - 1)
+      
+      const { data: books, count } = await query
+      
+      if (reset) {
+        allBooks = books || []
+      } else {
+        allBooks = [...allBooks, ...(books || [])]
+      }
+      
+      renderBooks(allBooks, count)
+    }
+    
+    function renderBooks(books, total) {
+      const container = document.getElementById('books-grid')
+      const resultsInfo = document.getElementById('results-info')
+      
+      resultsInfo.textContent = total + ' results found'
+      
+      if (books.length === 0) {
+        container.innerHTML = `
+          <div class="empty-state" style="grid-column: 1/-1;">
+            <i class="ti ti-book-off empty-icon"></i>
+            <h3>No books found</h3>
+            <p>Try adjusting your filters</p>
+            <button class="btn btn-primary mt-2" onclick="clearFilters()">Clear Filters</button>
+          </div>
+        `
+        document.getElementById('load-more').style.display = 'none'
+        return
+      }
+      
+      container.innerHTML = ''
+      books.forEach(book => {
+        container.appendChild(createBookCard(book))
+      })
+      
+      // Show load more if there might be more
+      if (books.length === pageSize) {
+        document.getElementById('load-more').style.display = 'block'
+      } else {
+        document.getElementById('load-more').style.display = 'none'
+      }
+    }
+    
+    async function loadMore() {
+      currentPage++
+      await loadBooks(false)
+    }
+    
+    function clearFilters() {
+      activeFilters = {
+        search: '',
+        categories: [],
+        format: '',
+        minPrice: '',
+        maxPrice: '',
+        minRating: ''
+      }
+      document.getElementById('search-input').value = ''
+      document.getElementById('min-price').value = ''
+      document.getElementById('max-price').value = ''
+      document.querySelectorAll('input[name="format"]').forEach(i => i.checked = false)
+      document.querySelectorAll('input[name="rating"]').forEach(i => i.checked = false)
+      document.querySelectorAll('#category-filters input[type="checkbox"]').forEach(i => i.checked = false)
+      document.getElementById('sort-select').value = 'newest'
+      loadBooks(true)
+    }
+  </script>
+
+  <main class="main-content">
+    <section class="hero" style="padding: 2rem 1rem; background-color: var(--color-white);">
+      <h1 class="hero-title" style="color: var(--color-light-sky);">Browse Books</h1>
+      <p class="hero-subtitle" style="color: var(--color-gray);">Find your next great read from our collection.</p>
+      <div style="max-width: 500px; margin: 0 auto;">
+        <input type="text" id="search-input" class="form-input" placeholder="Search books...">
+      </div>
+    </section>
+    
+    <div class="max-container" style="display: grid; grid-template-columns: 250px 1fr; gap: 2rem;">
+      <!-- Sidebar Filters -->
+      <aside class="sidebar">
+        <div class="card" style="background: var(--glass-bg); backdrop-filter: blur(10px);">
+          <h3 style="font-family: var(--font-heading); margin-bottom: 1rem; color: var(--color-light-sky);">Filters</h3>
+          
+          <div class="form-group">
+            <label class="form-label">Format</label>
+            <label style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.5rem;">
+              <input type="radio" name="format" value="" checked> All
+            </label>
+            <label style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.5rem;">
+              <input type="radio" name="format" value="digital"> Digital
+            </label>
+            <label style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.5rem;">
+              <input type="radio" name="format" value="physical"> Physical
+            </label>
+            <label style="display: flex; align-items: center; gap: 0.5rem;">
+              <input type="radio" name="format" value="both"> Both
+            </label>
+          </div>
+          
+          <div class="form-group">
+            <label class="form-label">Price Range (MWK)</label>
+            <div style="display: flex; gap: 0.5rem;">
+              <input type="number" id="min-price" class="form-input" placeholder="Min">
+              <input type="number" id="max-price" class="form-input" placeholder="Max">
+            </div>
+          </div>
+          
+          <div class="form-group">
+            <label class="form-label">Minimum Rating</label>
+            <label style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.5rem;">
+              <input type="radio" name="rating" value=""> Any
+            </label>
+            <label style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.5rem;">
+              <input type="radio" name="rating" value="4"> 4+ stars
+            </label>
+            <label style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.5rem;">
+              <input type="radio" name="rating" value="3"> 3+ stars
+            </label>
+            <label style="display: flex; align-items: center; gap: 0.5rem;">
+              <input type="radio" name="rating" value="2"> 2+ stars
+            </label>
+          </div>
+          
+          <div class="form-group">
+            <label class="form-label">Categories</label>
+            <div id="category-filters">
+              <div class="skeleton" style="height: 20px; margin-bottom: 0.5rem;"></div>
+              <div class="skeleton" style="height: 20px; margin-bottom: 0.5rem;"></div>
+              <div class="skeleton" style="height: 20px;"></div>
+            </div>
+          </div>
+          
+          <button class="btn btn-outline" onclick="clearFilters()" style="width: 100%;">Clear All Filters</button>
+        </div>
+      </aside>
+      
+      <!-- Main Content -->
+      <div>
+        <div class="flex-between" style="margin-bottom: 1rem;">
+          <span id="results-info" style="color: var(--color-gray);">Loading...</span>
+          <select id="sort-select" class="form-select" style="width: auto;">
+            <option value="newest">Newest</option>
+            <option value="price-low">Price: Low to High</option>
+            <option value="price-high">Price: High to Low</option>
+            <option value="bestselling">Bestselling</option>
+            <option value="top-rated">Top Rated</option>
+          </select>
+        </div>
+        
+        <div class="grid grid-cols-4" id="books-grid">
+          <div class="skeleton" style="height: 320px; border-radius: 12px;"></div>
+          <div class="skeleton" style="height: 320px; border-radius: 12px;"></div>
+          <div class="skeleton" style="height: 320px; border-radius: 12px;"></div>
+          <div class="skeleton" style="height: 320px; border-radius: 12px;"></div>
+        </div>
+        
+        <div style="text-align: center; margin-top: 2rem; display: none;" id="load-more">
+          <button class="btn btn-outline" onclick="loadMore()">Load More</button>
+        </div>
+      </div>
+    </div>
+  </main>
+</body>
+</html>

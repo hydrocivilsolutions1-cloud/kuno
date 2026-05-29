@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BookHive - Donate</title>
+  <link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@2.38.0/tabler-icons.min.css">
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://in.paychangu.com/js/popup.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <script>
+    let selectedAmount = 1000
+    
+    document.addEventListener('DOMContentLoaded', function() {
+      initPage()
+      
+      document.querySelectorAll('.preset-amount').forEach(btn => {
+        btn.addEventListener('click', function() {
+          document.querySelectorAll('.preset-amount').forEach(b => {
+            b.classList.remove('active')
+            b.classList.remove('btn-primary')
+            b.classList.add('btn-outline')
+          })
+          this.classList.add('active')
+          this.classList.remove('btn-outline')
+          this.classList.add('btn-primary')
+          selectedAmount = parseInt(this.dataset.amount)
+          document.getElementById('custom-amount').value = ''
+        })
+      })
+      
+      document.getElementById('custom-amount').addEventListener('input', function() {
+        if (this.value) {
+          selectedAmount = parseInt(this.value)
+          document.querySelectorAll('.preset-amount').forEach(b => {
+            b.classList.remove('active')
+            b.classList.remove('btn-primary')
+            b.classList.add('btn-outline')
+          })
+        }
+      })
+    })
+    
+    async function donate(event) {
+      if (!selectedAmount || selectedAmount < 100) {
+        showToast('Minimum donation is MWK 100', 'error')
+        return
+      }
+      
+      const donorName = document.getElementById('donor-name').value.trim()
+      const message = document.getElementById('donation-message').value.trim()
+      const anonymous = document.getElementById('anonymous-toggle').checked
+      const user = await getUser()
+      
+      const btn = event.target
+      setLoading(btn, true)
+      
+      initiateDonation({
+        amount: selectedAmount,
+        email: user?.email || 'donor@bookhive.com',
+        name: donorName || 'Anonymous',
+        message: message,
+        anonymous: anonymous
+      })
+    }
+    
+    function initiateDonation(donation) {
+      PaychanguCheckout({
+        public_key: "pub-live-Bw2q0aHRVXfhpyLcbQkivbI0tmouqbiJ",
+        tx_ref: "DON-" + Date.now(),
+        amount: donation.amount,
+        currency: "MWK",
+        callback_url: "https://bookhive-malawi.vercel.app/success.html?type=donation",
+        return_url: "https://bookhive-malawi.vercel.app/success.html?type=donation",
+        customer: {
+          email: donation.email,
+          first_name: donation.name,
+          last_name: ""
+        },
+        customization: {
+          title: "BookHive Donation",
+          description: "Supporting literacy in Malawi"
+        },
+        meta: {
+          type: "donation",
+          donor_name: donation.name,
+          message: donation.message,
+          anonymous: donation.anonymous
+        }
+      })
+    }
+    
+    function setLoading(btn, loading) {
+      if (loading) {
+        btn.disabled = true
+        btn.innerHTML = '<span class="spinner"></span> Processing...'
+      } else {
+        btn.disabled = false
+        btn.innerHTML = 'Donate Now'
+      }
+    }
+  </script>
+
+  <main class="main-content">
+    <!-- Hero -->
+    <section class="hero">
+      <div style="font-size: 3rem; color: var(--color-sky); margin-bottom: 1rem;">
+        <i class="ti ti-book"></i>
+      </div>
+      <h1 class="hero-title">Support Literacy in Malawi</h1>
+      <p class="hero-subtitle">Your donations help us bring books to more readers across the country.</p>
+    </section>
+    
+    <div class="max-container" style="display: grid; grid-template-columns: 1fr 350px; gap: 2rem;">
+      <!-- Donation Form -->
+      <div class="card">
+        <h3 style="font-family: var(--font-heading); margin-bottom: 1.5rem;">Make a Donation</h3>
+        
+        <div class="form-group">
+          <label class="form-label">Preset Amounts</label>
+          <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.5rem;">
+            <button type="button" class="btn btn-primary preset-amount active" data-amount="1000">MWK 1,000</button>
+            <button type="button" class="btn btn-outline preset-amount" data-amount="2500">MWK 2,500</button>
+            <button type="button" class="btn btn-outline preset-amount" data-amount="5000">MWK 5,000</button>
+            <button type="button" class="btn btn-outline preset-amount" data-amount="10000">MWK 10,000</button>
+          </div>
+        </div>
+        
+        <div class="form-group">
+          <label class="form-label">Custom Amount (MWK)</label>
+          <input type="number" id="custom-amount" class="form-input" placeholder="Enter custom amount">
+        </div>
+        
+        <div class="form-group">
+          <label class="form-label">Your Name (Optional)</label>
+          <input type="text" id="donor-name" class="form-input" placeholder="Your name">
+        </div>
+        
+        <div class="form-group">
+          <label class="form-label">Message (Optional)</label>
+          <textarea id="donation-message" class="form-textarea" placeholder="Share why you're supporting us..."></textarea>
+        </div>
+        
+        <div class="form-group">
+          <label style="display: flex; align-items: center; gap: 0.5rem; cursor: pointer;">
+            <input type="checkbox" id="anonymous-toggle">
+            <span>Hide my name on donor wall</span>
+          </label>
+        </div>
+        
+        <button class="btn btn-primary" onclick="donate(event)" style="width: 100%;">Donate Now</button>
+      </div>
+      
+      <!-- Recent Donors -->
+      <div>
+        <h3 style="font-family: var(--font-heading); margin-bottom: 1rem;">Recent Supporters</h3>
+        <div id="recent-donors">
+          <div class="skeleton" style="height: 80px; border-radius: 12px; margin-bottom: 1rem;"></div>
+          <div class="skeleton" style="height: 80px; border-radius: 12px; margin-bottom: 1rem;"></div>
+          <div class="skeleton" style="height: 80px; border-radius: 12px;"></div>
+        </div>
+      </div>
+    </div>
+  </main>
+  
+  <script>
+    // Load recent donors
+    (async function() {
+      const { data: donations } = await supabaseClient
+        .from('donations')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(20)
+      
+      const container = document.getElementById('recent-donors')
+      container.innerHTML = ''
+      
+      if (donations && donations.length > 0) {
+        donations.forEach(d => {
+          const div = document.createElement('div')
+          div.className = 'donor-card mb-2'
+          div.innerHTML = `
+            <div style="display: flex; justify-content: space-between;">
+              <span class="donor-name">${d.anonymous ? 'Anonymous' : d.donor_name}</span>
+              <span class="donor-amount">${formatPrice(d.amount)}</span>
+            </div>
+            ${d.message ? `<div class="donor-message">${d.message}</div>` : ''}
+            <div class="donor-date">${formatDate(d.created_at)}</div>
+          `
+          container.appendChild(div)
+        })
+      }
+    })()
+  </script>
+</body>
+</html>

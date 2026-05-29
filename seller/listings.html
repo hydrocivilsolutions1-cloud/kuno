@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BookHive - My Listings</title>
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@2.38.0/tabler-icons.min.css">
+  <link rel="stylesheet" href="../style.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script defer src="../app.js"></script>
+</head>
+<body>
+  <script>
+    document.addEventListener('DOMContentLoaded', async function() {
+      const allowed = await requireSeller()
+      if (!allowed) throw new Error('Unauthorised')
+      initPage()
+      loadBooks()
+    })
+    
+    async function loadBooks() {
+      const user = await getUser()
+      const filter = document.querySelector('.tab-filters .tab.active')?.dataset.filter || 'all'
+      
+      let query = supabaseClient
+        .from('books')
+        .select('*, categories(name)')
+        .eq('seller_id', user.id)
+      
+      if (filter !== 'all') {
+        query = query.eq('status', filter)
+      }
+      
+      const { data: books } = await query.order('created_at', { ascending: false })
+      
+      const tbody = document.getElementById('listings-body')
+      tbody.innerHTML = ''
+      
+      if (!books || books.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="7" class="text-center">No books found</td></tr>'
+        return
+      }
+      
+      books.forEach(book => {
+        const earnings = (book.total_sales || 0) * (book.price || 0) * 0.9
+        const tr = document.createElement('tr')
+        tr.innerHTML = `
+          <td><img src="${book.cover_url || ''}" style="width: 40px; height: 50px; object-fit: cover; border-radius: 4px;" onerror="handleImageError(this)"></td>
+          <td>${book.title}</td>
+          <td>${book.categories?.name || '-'}</td>
+          <td><span class="badge ${book.format === 'digital' ? 'badge-success' : 'badge-secondary'}">${book.format}</span></td>
+          <td>${formatPrice(book.price)}</td>
+          <td><span class="badge ${book.status === 'approved' ? 'badge-success' : book.status === 'pending' ? 'badge-warning' : book.status === 'rejected' ? 'badge-danger' : 'badge-secondary'}">${book.status}</span></td>
+          <td>${book.total_sales || 0}</td>
+          <td>${formatPrice(earnings)}</td>
+          <td>
+            <button class="btn btn-outline btn-icon" onclick="editBook('${book.id}')"><i class="ti ti-edit"></i></button>
+            <button class="btn btn-outline btn-icon" onclick="deleteBook('${book.id}')"><i class="ti ti-trash"></i></button>
+            <button class="btn btn-outline btn-icon" onclick="viewBook('${book.id}')"><i class="ti ti-eye"></i></button>
+          </td>
+        `
+        tbody.appendChild(tr)
+      })
+    }
+    
+    function filterListings(status) {
+      document.querySelectorAll('.tab-filters .tab').forEach(t => t.classList.remove('active'))
+      document.querySelector(`.tab-filters .tab[data-filter="${status}"]`).classList.add('active')
+      loadBooks()
+    }
+    
+    async function editBook(bookId) {
+      // Open edit modal - simplified
+      showToast('Edit functionality - implement modal', 'info')
+    }
+    
+    async function deleteBook(bookId) {
+      if (!confirm('Are you sure you want to delete this book?')) return
+      
+      await supabaseClient.from('books').delete().eq('id', bookId)
+      showToast('Book deleted', 'info')
+      loadBooks()
+    }
+    
+    function viewBook(bookId) {
+      window.open('../book.html?id=' + bookId, '_blank')
+    }
+  </script>
+
+  <main class="main-content">
+    <h2 class="hero-title" style="color: var(--color-light-sky);">My Books</h2>
+    
+    <div class="tab-filters">
+      <button class="tab active" data-filter="all" onclick="filterListings('all')">All</button>
+      <button class="tab" data-filter="pending" onclick="filterListings('pending')">Pending</button>
+      <button class="tab" data-filter="approved" onclick="filterListings('approved')">Approved</button>
+      <button class="tab" data-filter="rejected" onclick="filterListings('rejected')">Rejected</button>
+    </div>
+    
+    <table class="table card">
+      <thead>
+        <tr>
+          <th>Cover</th>
+          <th>Title</th>
+          <th>Category</th>
+          <th>Format</th>
+          <th>Price</th>
+          <th>Status</th>
+          <th>Sales</th>
+          <th>Earnings</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody id="listings-body">
+        <tr>
+          <td colspan="7" class="text-center">Loading...</td>
+        </tr>
+      </tbody>
+    </table>
+  </main>
+</body>
+</html>
